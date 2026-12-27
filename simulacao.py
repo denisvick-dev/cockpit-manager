@@ -1604,38 +1604,8 @@ def _gerar_jovem(game, rng):
     return p
 
 
-def virar_temporada(game):
-    """Fecha a temporada: prêmios, títulos, mercado, evolução, carros novos."""
-    rng = _rng(game)
-    eqj = equipe(game, game["equipe_jogador"])
-    tab_p, tab_c = tabela_pilotos(game), tabela_construtores(game)
-    campeao = tab_p[0] if tab_p else None
-    if campeao:
-        campeao["titulos"] += 1
-    campea_constr = tab_c[0] if tab_c else None
-    if campea_constr:
-        campea_constr["titulos_construtores"] = campea_constr.get("titulos_construtores", 0) + 1
-
-    game["historico_temporadas"].append(
-        {
-            "ano": game["ano"],
-            "campeao_pilotos": campeao["nome"] if campeao else "-",
-            "equipe_campea": campea_constr["nome"] if campea_constr else "-",
-            "sua_posicao": posicao_equipe(game, eqj["id"]),
-            "seus_pontos": eqj["pontos"],
-        }
-    )
-    game["temporadas_completas"] += 1
-
-    if campeao and campeao["equipe_id"] == eqj["id"]:
-        _desbloquear(game, "campeao_pilotos")
-    if campea_constr and campea_constr["id"] == eqj["id"]:
-        _desbloquear(game, "campeao_construtores")
-    if campeao and campea_constr and campeao["equipe_id"] == eqj["id"] and campea_constr["id"] == eqj["id"]:
-        _desbloquear(game, "dobradinha")
-    if eqj.get("usou_motor_fia") and posicao_equipe(game, eqj["id"]) <= 3:
-        _desbloquear(game, "sobrevivente")
-
+def _premiar_construtores(eqj, game, tab_c):
+    """Premiação de construtores: o jogador recebe em dinheiro, a IA gasta parte no caminho."""
     # premiação de construtores
     for i, e in enumerate(tab_c):
         premio = db.PREMIACAO_CONSTRUTORES[i] if i < len(db.PREMIACAO_CONSTRUTORES) else max(18, 42 - (i - 11) * 3)
@@ -1644,6 +1614,38 @@ def virar_temporada(game):
         else:
             e["caixa"] += premio * 0.55  # IA já gastou parte no caminho
 
+
+
+def _aposentar(game, eqj, p):
+    """Aposenta o piloto: notícia, vaga liberada e Hall da Fama se o currículo pedir."""
+    p["aposentado"] = True
+    p["papel"] = "aposentado"
+    if p["equipe_id"]:
+        noticia(
+            game,
+            f"👋 **{p['nome']}** anuncia aposentadoria aos {p['idade']} anos "
+            f"({p['titulos']} título(s), {p['vitorias']} vitória(s) neste save).",
+        )
+    p["equipe_id"] = None
+    if p["titulos"] >= db.HOF_MIN_TITULOS or p["vitorias"] >= db.HOF_MIN_VITORIAS:
+        game["hall_da_fama"].append(
+            {
+                "nome": p["nome"],
+                "pais": p["pais"],
+                "bandeira": p["bandeira"],
+                "titulos": p["titulos"],
+                "vitorias": p["vitorias"],
+                "anos": f"até {game['ano']}",
+                "induzido_no_save": True,
+            }
+        )
+        noticia(game, f"🌟 **{p['nome']}** foi induzido ao Hall da Fama!")
+        if eqj["id"] in p.get("equipes_historico", []):
+            _desbloquear(game, "hall_da_fama")
+
+
+def _evoluir_pilotos(eqj, game, rng):
+    """Evolução, idade, aposentadoria e contratos vencidos de cada piloto."""
     # ------------------------------ pilotos: evolução/aposentadoria/contratos
     for p in list(game["pilotos"]):
         if p["aposentado"]:
@@ -1658,34 +1660,15 @@ def virar_temporada(game):
             if p["idade"] >= 50:
                 chance_aposentar += 0.25
         if rng.random() < chance_aposentar:
-            p["aposentado"] = True
-            p["papel"] = "aposentado"
-            if p["equipe_id"]:
-                noticia(
-                    game,
-                    f"👋 **{p['nome']}** anuncia aposentadoria aos {p['idade']} anos "
-                    f"({p['titulos']} título(s), {p['vitorias']} vitória(s) neste save).",
-                )
-            p["equipe_id"] = None
-            if p["titulos"] >= db.HOF_MIN_TITULOS or p["vitorias"] >= db.HOF_MIN_VITORIAS:
-                game["hall_da_fama"].append(
-                    {
-                        "nome": p["nome"],
-                        "pais": p["pais"],
-                        "bandeira": p["bandeira"],
-                        "titulos": p["titulos"],
-                        "vitorias": p["vitorias"],
-                        "anos": f"até {game['ano']}",
-                        "induzido_no_save": True,
-                    }
-                )
-                noticia(game, f"🌟 **{p['nome']}** foi induzido ao Hall da Fama!")
-                if eqj["id"] in p.get("equipes_historico", []):
-                    _desbloquear(game, "hall_da_fama")
+            _aposentar(game, eqj, p)
         elif p["contrato_anos"] == 0 and p["papel"] != "livre":
             p["equipe_id"] = None
             p["papel"] = "livre"
 
+
+
+def _aplicar_contratos_do_jogador(eqj, game):
+    """Os acertos que o jogador fechou durante o ano passam a valer agora."""
     # contratos que o jogador fechou valem a partir de agora
     for pid, c in game["contratos_proxima"].items():
         p = piloto(game, pid)
@@ -1702,6 +1685,13 @@ def virar_temporada(game):
             )
     game["contratos_proxima"] = {}
 
+
+
+def _mercado_da_ia(eqj, game, rng):
+    """Mercado da IA: preenche vagas titulares e de teste, promove reservas e cria jovens.
+
+    A equipe do jogador fica por último — quem não negociou no ano pega o que sobrou.
+    """
     # mercado da IA: preencher vagas, promover reservas, caçar jovens
     livres = sorted(
         [p for p in game["pilotos"] if p["papel"] == "livre" and not p["aposentado"]],
@@ -1746,6 +1736,10 @@ def virar_temporada(game):
         _gerar_jovem(game, rng)
     noticia(game, f"🌱 {n_jovens} jovens das categorias de base entraram no mercado de pilotos.")
 
+
+
+def _cobrar_motores(eqj, game, rng):
+    """Cobra o motor de todas as equipes (quem não paga recebe o FIA) e evolui os fornecedores."""
     # ------------------------------ motores e patrocinador do jogador
     if game["motor_proxima"] and not eqj.get("motor_proprio"):
         novo = motor(game, game["motor_proxima"])
@@ -1781,6 +1775,10 @@ def virar_temporada(game):
             mot["potencia"] = int(max(70, min(99, mot["potencia"] + rng.randint(-1, 2))))
             mot["confiabilidade"] = int(max(75, min(97, mot["confiabilidade"] + rng.randint(-1, 2))))
 
+
+
+def _carros_do_ano(game, tab_c, rng):
+    """Carros do ano seguinte: nível, confiabilidade e prestígio por equipe (regra nova a cada 5 anos)."""
     # ------------------------------ carros do ano seguinte
     mudanca_reg = (game["ano"] + 1) % 5 == 1 and game["ano"] >= 2026  # 2031, 2036...
     if mudanca_reg:
@@ -1800,6 +1798,46 @@ def virar_temporada(game):
         p["pontos"] = 0
         p["forma"] = 50
 
+
+
+def virar_temporada(game):
+    """Fecha a temporada: prêmios, títulos, mercado, evolução, carros novos."""
+    rng = _rng(game)
+    eqj = equipe(game, game["equipe_jogador"])
+    tab_p, tab_c = tabela_pilotos(game), tabela_construtores(game)
+    campeao = tab_p[0] if tab_p else None
+    if campeao:
+        campeao["titulos"] += 1
+    campea_constr = tab_c[0] if tab_c else None
+    if campea_constr:
+        campea_constr["titulos_construtores"] = campea_constr.get("titulos_construtores", 0) + 1
+
+    game["historico_temporadas"].append(
+        {
+            "ano": game["ano"],
+            "campeao_pilotos": campeao["nome"] if campeao else "-",
+            "equipe_campea": campea_constr["nome"] if campea_constr else "-",
+            "sua_posicao": posicao_equipe(game, eqj["id"]),
+            "seus_pontos": eqj["pontos"],
+        }
+    )
+    game["temporadas_completas"] += 1
+
+    if campeao and campeao["equipe_id"] == eqj["id"]:
+        _desbloquear(game, "campeao_pilotos")
+    if campea_constr and campea_constr["id"] == eqj["id"]:
+        _desbloquear(game, "campeao_construtores")
+    if campeao and campea_constr and campeao["equipe_id"] == eqj["id"] and campea_constr["id"] == eqj["id"]:
+        _desbloquear(game, "dobradinha")
+    if eqj.get("usou_motor_fia") and posicao_equipe(game, eqj["id"]) <= 3:
+        _desbloquear(game, "sobrevivente")
+
+    _premiar_construtores(eqj, game, tab_c)
+    _evoluir_pilotos(eqj, game, rng)
+    _aplicar_contratos_do_jogador(eqj, game)
+    _mercado_da_ia(eqj, game, rng)
+    _cobrar_motores(eqj, game, rng)
+    _carros_do_ano(game, tab_c, rng)
     game["calendario"] = [
         dict(e)
         for e in (game.get("calendario_base") or game["calendario"])
