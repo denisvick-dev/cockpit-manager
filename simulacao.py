@@ -1011,10 +1011,11 @@ def simular_corrida(game, etapa, grid, estrategias_jogador, molhado, sprint=Fals
             f"{clima['virada_volta']} — quem tinha o composto certo para a segunda metade "
             f"{'subiu no pelotão' if virou_para_chuva else 'ganhou a prova de estratégia'}."
         )
-    for l in abandonaram[:4]:
-        eventos.append(
-            f"💥 {piloto(game, l['piloto_id'])['nome']} abandonou: {l['motivo'].lower()} na volta {l['volta_dnf']}."
-        )
+    eventos.extend(
+        f"💥 {piloto(game, l['piloto_id'])['nome']} abandonou: "
+        f"{l['motivo'].lower()} na volta {l['volta_dnf']}."
+        for l in abandonaram[:4]
+    )
     if terminaram:
         v = piloto(game, terminaram[0]["piloto_id"])
         ganho = terminaram[0]["grid"] - 1

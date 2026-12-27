@@ -31,7 +31,8 @@ def validar_e_normalizar(db_dados):
     meta.setdefault("categoria", "Categoria Personalizada")
     try:
         meta["ano"] = int(meta.get("ano", 2026))
-    except Exception:
+    except (TypeError, ValueError):
+        avisos.append(f"Ano '{meta.get('ano')}' inválido na DB — usando 2026.")
         meta["ano"] = 2026
     meta.setdefault("descricao", "")
     meta.setdefault("rotulo_fornecedor", "Motor")
@@ -126,7 +127,8 @@ def validar_e_normalizar(db_dados):
         atributos = {k: int(max(1, min(99, float(at.get(k, 75))))) for k in _f1.ATRIBUTOS}
         try:
             idade = int(float(p.get("idade", 25)))
-        except Exception:
+        except (TypeError, ValueError):
+            avisos.append(f"Piloto '{p.get('nome', '?')}': idade '{p.get('idade')}' inválida — usando 25.")
             idade = 25
         pilotos_ok.append(
             {
@@ -158,23 +160,22 @@ def validar_e_normalizar(db_dados):
     calendario = [c for c in (d.get("calendario") or []) if str(c.get("gp", "")).strip()]
     if not calendario:
         erros.append("A DB precisa de pelo menos 1 etapa no calendário.")
-    cal_ok = []
-    for c in calendario:
-        cal_ok.append(
-            {
-                "gp": seguranca.texto_seguro(c["gp"]),
-                "circuito": seguranca.texto_seguro(c.get("circuito", c["gp"])),
-                "pais": seguranca.texto_seguro(c.get("pais", "Brasil"), 40),
-                "bandeira": seguranca.texto_seguro(c.get("bandeira", "🏁"), 12),
-                "voltas": int(max(1, float(c.get("voltas", 30) or 30))),
-                "data": seguranca.texto_seguro(c.get("data", ""), 20),
-                "sprint": bool(c.get("sprint", False)),
-                "potencia": float(max(0, min(1, float(c.get("potencia", 0.5))))),
-                "ultrap": float(max(0, min(1, float(c.get("ultrap", 0.5))))),
-                "desgaste": float(max(0.5, min(4, float(c.get("desgaste", 2))))),
-                "chuva": float(max(0, min(1, float(c.get("chuva", 0.2))))),
-            }
-        )
+    cal_ok = [
+        {
+            "gp": seguranca.texto_seguro(c["gp"]),
+            "circuito": seguranca.texto_seguro(c.get("circuito", c["gp"])),
+            "pais": seguranca.texto_seguro(c.get("pais", "Brasil"), 40),
+            "bandeira": seguranca.texto_seguro(c.get("bandeira", "🏁"), 12),
+            "voltas": int(max(1, float(c.get("voltas", 30) or 30))),
+            "data": seguranca.texto_seguro(c.get("data", ""), 20),
+            "sprint": bool(c.get("sprint", False)),
+            "potencia": float(max(0, min(1, float(c.get("potencia", 0.5))))),
+            "ultrap": float(max(0, min(1, float(c.get("ultrap", 0.5))))),
+            "desgaste": float(max(0.5, min(4, float(c.get("desgaste", 2))))),
+            "chuva": float(max(0, min(1, float(c.get("chuva", 0.2))))),
+        }
+        for c in calendario
+    ]
     # segue a data real da temporada ("12 mar" = 12 de março, em ordem cronológica)
     _meses_ord = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
 

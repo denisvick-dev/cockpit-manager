@@ -22,9 +22,11 @@ import simulacao as sim
 def banco_de_dbs():
     """(chave, db) de todas as DBs embutidas + as temporadas históricas restantes."""
     itens = list(dbs.dbs_embutidas().items())
-    for ano in dbs.HIST_ANOS:
-        if ano != 1950:  # a de 1950 já vem embutida
-            itens.append((f"hist_{ano}", dbs.db_f1_historica(ano)))
+    itens.extend(
+        (f"hist_{ano}", dbs.db_f1_historica(ano))
+        for ano in dbs.HIST_ANOS
+        if ano != 1950  # a de 1950 já vem embutida
+    )
     return itens
 
 
