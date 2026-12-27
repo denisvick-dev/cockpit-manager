@@ -409,7 +409,8 @@ def test_pagina_save_grava_e_lista_slot(app_com_jogo, game, tmp_path, monkeypatc
     app.button(key="slot_salvar").click().run()
 
     assert not app.exception
-    assert (tmp_path / "carreira_teste.json").exists()
+    # slots ficam numa subpasta por usuário (no Cloud a pasta é compartilhada)
+    assert (tmp_path / "local" / "carreira_teste.json").exists()
     slots = armazenamento.listar_saves()
     assert [s["nome"] for s in slots] == ["carreira_teste"]
     assert any(df.value["Slot"].eq("carreira_teste").any() for df in app.dataframe if "Slot" in df.value.columns)

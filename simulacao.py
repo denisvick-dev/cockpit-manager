@@ -1172,6 +1172,8 @@ def aplicar_resultado(game, etapa, grid, resultado, molhado, sprint=False, event
             lancar_financa(game, "Reparos (batidas)", -danos)
             resumo.append(("Reparos de batida", -danos))
 
+    # `grid` e `eventos` só servem à transmissão (ficam em `fds`, que não é salvo):
+    # o histórico guarda o que as telas realmente leem — posição, pontos, abandono.
     registro = {
         "ano": game["ano"],
         "rodada": game["rodada"] + 1,
@@ -1179,9 +1181,7 @@ def aplicar_resultado(game, etapa, grid, resultado, molhado, sprint=False, event
         "circuito": etapa["circuito"],
         "molhado": molhado,
         "sprint": sprint,
-        "grid": grid,
         "resultado": resultado,
-        "eventos": eventos or [],
     }
     game["resultados"].append(registro)
 
@@ -1268,6 +1268,34 @@ def simular_etapas(game, quantas=1, estrategia=None):
 
 def tabela_pilotos(game):
     return sorted(titulares(game), key=lambda p: (-p["pontos"], -p["vitorias"], -p["podios"]))
+
+
+# campos da linha de resultado que só a tela daquela corrida usa
+_CAMPOS_HISTORICO = ("estrategia", "motivo", "volta_dnf", "ponto_volta_rapida", "status", "gap_seg")
+
+
+def compactar_historico(game, manter_anteriores: int = 1) -> int:
+    """Encolhe o resultado das temporadas antigas do save.
+
+    `resultados` guarda uma linha por piloto de cada corrida e é o que mais
+    cresce no save (~200 KB por temporada). O Campeonato só abre a temporada em
+    curso e `ultimas_corridas` precisa apenas de posição/abandono/pontos — das
+    temporadas anteriores sobram esses campos. Devolve quantas corridas foram
+    compactadas.
+    """
+    limite = int(game.get("ano") or 0) - manter_anteriores
+    compactadas = 0
+    for r in game.get("resultados") or []:
+        if int(r.get("ano") or 0) >= limite:
+            continue
+        linhas = r.get("resultado") or []
+        if linhas and "estrategia" not in linhas[0]:
+            continue  # já compactada
+        for linha in linhas:
+            for campo in _CAMPOS_HISTORICO:
+                linha.pop(campo, None)
+        compactadas += 1
+    return compactadas
 
 
 def ultimas_corridas(game, piloto_id, n=5):
@@ -1747,6 +1775,7 @@ def virar_temporada(game):
     game["ano"] += 1
     game["rodada"] = 0
     game["historico_pontos"] = []
+    compactar_historico(game)
     verificar_conquistas(game)
     noticia(
         game,

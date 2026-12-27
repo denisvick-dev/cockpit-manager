@@ -69,22 +69,33 @@ def df_resultado(game, resultado):
     linhas = []
     for l in resultado:
         p = sim.piloto(game, l["piloto_id"])
-        est = l["estrategia"]
+        # temporadas antigas são compactadas (ver simulacao.compactar_historico):
+        # a estratégia detalhada não é guardada, e a tabela segue funcionando
+        est = l.get("estrategia") or {}
+        dnf = bool(l.get("dnf"))
+        pos = int(l.get("pos") or 0)
+        grid = int(l.get("grid") or 0)
+        if dnf:
+            gap_status = l.get("status") or "Abandono"
+        elif pos == 1:
+            gap_status = "Vencedor"
+        else:
+            gap_status = f"+{float(l.get('gap_seg') or 0):.1f}s"
         linhas.append(
             {
-                "Pos": l["pos"],
+                "Pos": pos,
                 "Bandeira": bnd.url_bandeira(p["bandeira"]),
                 "Piloto": p["nome"],
                 "Equipe": sim.equipe(game, l["equipe_id"])["nome"],
                 "": "⭐" if l["equipe_id"] == game["equipe_jogador"] else "",
-                "Grid": l["grid"],
-                "▲▼": l["grid"] - l["pos"],
-                "Pneu": est["pneu"],
-                "Paradas": est["paradas"],
-                "Ritmo": est["ritmo"],
-                "Gap/Status": l["status"] if l["dnf"] else ("Vencedor" if l["pos"] == 1 else f"+{l['gap_seg']:.1f}s"),
+                "Grid": grid,
+                "▲▼": grid - pos,
+                "Pneu": est.get("pneu", "—"),
+                "Paradas": est.get("paradas", "—"),
+                "Ritmo": est.get("ritmo", "—"),
+                "Gap/Status": gap_status,
                 "VR": "⚡" if l.get("volta_rapida") else "",
-                "Pontos": l["pontos"],
+                "Pontos": l.get("pontos", 0),
             }
         )
     return pd.DataFrame(linhas)

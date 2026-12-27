@@ -22,6 +22,7 @@ import unicodedata
 from pathlib import Path
 
 import dados2026 as _f1
+import seguranca
 
 PAPEIS_TITULARES = ("P1", "P2", "P3", "P4")
 
@@ -3413,6 +3414,10 @@ def validar_e_normalizar(db_dados):
         return None, ["A DB precisa ser um objeto JSON (dicionário)."], []
 
     meta = d.get("meta") or {}
+    # texto de terceiros entra aqui: DBs são baixadas, compartilhadas e carregadas
+    seguranca.sanitizar_campos(
+        meta, ("nome", "categoria", "descricao", "rotulo_fornecedor", "rotulo_corrida2")
+    )
     meta.setdefault("id", slugificar(meta.get("nome", "minha_db")))
     meta.setdefault("nome", "DB Personalizada")
     meta.setdefault("categoria", "Categoria Personalizada")
@@ -3444,12 +3449,12 @@ def validar_e_normalizar(db_dados):
         motores_ok.append(
             {
                 "id": mid,
-                "nome": str(m.get("nome", mid)),
+                "nome": seguranca.texto_seguro(m.get("nome", mid)) or mid,
                 "potencia": int(max(30, min(99, float(m.get("potencia", 85))))),
                 "confiabilidade": int(max(30, min(99, float(m.get("confiabilidade", 85))))),
                 "preco": float(m.get("preco", 10) or 0),
                 "proprio_de": m.get("proprio_de"),
-                "desc": str(m.get("desc", "")),
+                "desc": seguranca.texto_seguro(m.get("desc", ""), 200),
             }
         )
     if not motores_ok:
@@ -3474,11 +3479,11 @@ def validar_e_normalizar(db_dados):
         equipes_ok.append(
             {
                 "id": eid,
-                "nome": str(e["nome"]),
-                "nome_completo": str(e.get("nome_completo") or e["nome"]),
-                "pais": str(e.get("pais", "Brasil")),
-                "bandeira": str(e.get("bandeira", "🏁")),
-                "cor": str(e.get("cor", "#3366FF")),
+                "nome": seguranca.texto_seguro(e["nome"]),
+                "nome_completo": seguranca.texto_seguro(e.get("nome_completo") or e["nome"]),
+                "pais": seguranca.texto_seguro(e.get("pais", "Brasil"), 40),
+                "bandeira": seguranca.texto_seguro(e.get("bandeira", "🏁"), 12),
+                "cor": seguranca.cor_segura(e.get("cor")),
                 "motor_id": mid,
                 "motor_proprio": bool(e.get("motor_proprio", False)),
                 "nivel_carro": float(max(30, min(99, float(e.get("nivel_carro", 80))))),
@@ -3487,7 +3492,7 @@ def validar_e_normalizar(db_dados):
                 "prestigio": int(max(0, min(99, float(e.get("prestigio", 70))))),
                 "investimento_corrida": int(float(e.get("investimento_corrida", 900) or 0)),
                 "titulos_construtores": int(float(e.get("titulos_construtores", 0) or 0)),
-                "patrocinador": str(e.get("patrocinador") or "Seguros Prisma"),
+                "patrocinador": seguranca.texto_seguro(e.get("patrocinador") or "Seguros Prisma"),
             }
         )
     ids_equipes = {e["id"] for e in equipes_ok}
@@ -3518,11 +3523,11 @@ def validar_e_normalizar(db_dados):
         pilotos_ok.append(
             {
                 "id": pid,
-                "nome": str(p["nome"]),
-                "sigla": str(p.get("sigla") or p["nome"][:3].upper()),
+                "nome": seguranca.texto_seguro(p["nome"]),
+                "sigla": seguranca.texto_seguro(p.get("sigla") or p["nome"][:3].upper(), 4),
                 "numero": int(float(p.get("numero", 0) or 0)),
-                "pais": str(p.get("pais", "Brasil")),
-                "bandeira": str(p.get("bandeira", "🏁")),
+                "pais": seguranca.texto_seguro(p.get("pais", "Brasil"), 40),
+                "bandeira": seguranca.texto_seguro(p.get("bandeira", "🏁"), 12),
                 "idade": max(14, min(70, idade)),
                 "equipe_id": eq_id,
                 "papel": papel,
@@ -3549,12 +3554,12 @@ def validar_e_normalizar(db_dados):
     for c in calendario:
         cal_ok.append(
             {
-                "gp": str(c["gp"]),
-                "circuito": str(c.get("circuito", c["gp"])),
-                "pais": str(c.get("pais", "Brasil")),
-                "bandeira": str(c.get("bandeira", "🏁")),
+                "gp": seguranca.texto_seguro(c["gp"]),
+                "circuito": seguranca.texto_seguro(c.get("circuito", c["gp"])),
+                "pais": seguranca.texto_seguro(c.get("pais", "Brasil"), 40),
+                "bandeira": seguranca.texto_seguro(c.get("bandeira", "🏁"), 12),
                 "voltas": int(max(1, float(c.get("voltas", 30) or 30))),
-                "data": str(c.get("data", "")),
+                "data": seguranca.texto_seguro(c.get("data", ""), 20),
                 "sprint": bool(c.get("sprint", False)),
                 "potencia": float(max(0, min(1, float(c.get("potencia", 0.5))))),
                 "ultrap": float(max(0, min(1, float(c.get("ultrap", 0.5))))),
@@ -3580,13 +3585,17 @@ def validar_e_normalizar(db_dados):
         if m.get("proprio_de") not in ids_equipes:
             m["proprio_de"] = None if m["id"] != "fia" else None
 
+    hall = d.get("hall_da_fama") or []
+    for h in hall:
+        seguranca.sanitizar_campos(h, ("nome", "pais", "bandeira", "anos"))
+
     d.update(
         {
             "equipes": equipes_ok,
             "pilotos": pilotos_ok,
             "motores": motores_ok,
             "calendario": cal_ok,
-            "hall_da_fama": d.get("hall_da_fama") or [],
+            "hall_da_fama": hall,
             "patrocinadores": d.get("patrocinadores") or copy.deepcopy(_f1.PATROCINADORES),
         }
     )

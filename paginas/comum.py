@@ -1,6 +1,10 @@
 # -*- coding: utf-8 -*-
 """Componentes e helpers compartilhados pelas páginas (títulos, painéis, chips, formatação)."""
 
+import os
+import re
+import secrets
+
 import pandas as pd
 import streamlit as st
 
@@ -39,13 +43,61 @@ def ir_para(menu):
     st.session_state.menu = menu
 
 
+_RE_TOKEN_COOKIE = re.compile(r"^[0-9a-f]{16,64}$")
+
+
+def _cookie(chave: str, criar: bool = False) -> str:
+    """Lê um cookie da sessão (e cria, se `criar`). `''` se indisponível.
+
+    Só aceita o formato que o próprio jogo grava (hex). Qualquer outra coisa —
+    cookie corrompido, outro app no mesmo domínio, API ausente — vira `''` em
+    vez de virar nome de pasta.
+    """
+    try:
+        cookies = getattr(getattr(st, "context", None), "cookies", None)
+        if cookies is None:
+            return ""
+        valor = str(cookies.get(chave) or "")
+        if not _RE_TOKEN_COOKIE.match(valor):
+            valor = ""
+        if not valor and criar:
+            valor = secrets.token_hex(8)
+            cookies[chave] = valor
+        return valor
+    except Exception:
+        return ""
+
+
+def identidade() -> str:
+    """Chave estável do jogador: separa os slots de pessoas diferentes.
+
+    No Streamlit Community Cloud a pasta `saves/` é a mesma para todos os
+    visitantes — sem namespace, a carreira de um apaga a do outro. A chave vem
+    de `CM_USER` (deploy de uma pessoa só) ou de um cookie da sessão.
+
+    O cookie só é **criado** quando o disco é de fato compartilhado/efêmero:
+    rodando localmente (ou num volume próprio) tudo continua em `local`, como
+    antes, e ninguém perde slot por cookie bloqueado no navegador.
+    """
+    if "usuario" not in st.session_state:
+        bruto = (os.environ.get("CM_USER") or "").strip()
+        if not bruto:
+            bruto = _cookie("cm_user") or (
+                _cookie("cm_user", criar=True) if not armazenamento.persistente() else ""
+            )
+        st.session_state.usuario = armazenamento.nome_seguro(
+            bruto, padrao=armazenamento.USUARIO_PADRAO
+        )
+    return st.session_state.usuario
+
+
 def _continuar_da_corrida():
     """Pós-corrida → Escritório. Como `on_click` roda ANTES dos widgets da
     próxima execução, dá pra trocar o menu sem WidgetAlreadyInstantiated.
     Também é o ponto do AUTO-SAVE: a etapa acabou de ser gravada no save."""
     st.session_state.game["rodada"] += 1
     st.session_state.fds = None
-    armazenamento.auto_salvar(st.session_state.game)
+    armazenamento.auto_salvar(st.session_state.game, identidade())
     ir_para("🏠 Escritório")
 
 

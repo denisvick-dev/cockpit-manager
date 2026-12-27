@@ -15,6 +15,7 @@ from .comum import (
     _painel_fim,
     _painel_ini,
     _plinha,
+    identidade,
     ir_para,
     painel_fim_temporada,
     rot_corrida2,
@@ -197,7 +198,7 @@ def pagina_escritorio(game):
         quantas = st.slider("Quantas etapas simular", 1, max(1, restantes), 1, key="lote_n")
         if st.button("▶️ Simular agora", type="primary", key="lote_simular"):
             resumos = sim.simular_etapas(game, quantas)
-            armazenamento.auto_salvar(game)
+            armazenamento.auto_salvar(game, identidade())
             st.session_state.lote_resumo = resumos
             st.rerun()
         resumos = st.session_state.get("lote_resumo") or []

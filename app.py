@@ -8,8 +8,6 @@ e na DB F1 2026 v1.0 by Jonathan Daniel (blog Cockpit Manager - Brasil).
 Rode com:  streamlit run app.py
 """
 
-import json
-
 import streamlit as st
 
 import armazenamento
@@ -21,6 +19,7 @@ from paginas.carro import pagina_carro
 from paginas.comum import (
     MENUS,
     exibir_confirmacao_novo_jogo,
+    identidade,
     ir_para,
     meta_game,
     mostrar_flash,
@@ -108,23 +107,23 @@ else:
         st.radio("Menu", MENUS, key="menu", label_visibility="collapsed")
         st.divider()
         st.toggle("☀️ Tema claro", key="tema_claro", help="Alterna entre o visual noturno e o claro.")
-        auto = armazenamento.auto_save_info()
+        auto = armazenamento.auto_save_info(identidade())
         if auto:
             st.caption(f"💾 Auto-save: etapa {auto['rodada']} · {auto['ano']} · {auto['modificado']}")
         else:
             st.caption("💾 O auto-save começa ao concluir a primeira etapa.")
+        aviso = armazenamento.aviso_ambiente()
+        if aviso:
+            st.warning(aviso, icon="⚠️")
         if st.button("🆕 Novo jogo", width="stretch"):
             st.session_state.novo_jogo_pendente = True
         if st.session_state.get("novo_jogo_pendente", False):
             exibir_confirmacao_novo_jogo()
-        save_json = json.dumps(game, ensure_ascii=False)
-        st.download_button(
-            "⬇️ Baixar save (.json)",
-            save_json,
-            file_name=f"cockpit_save_{game['ano']}_etapa{game['rodada'] + 1}.json",
-            mime="application/json",
-            width="stretch",
-        )
+        # o JSON do save é grande (cresce ~200 KB por temporada): serializar na
+        # barra lateral custaria em TODA interação. O download fica na tela de
+        # Salvar / Carregar, que é onde ele é usado.
+        if st.button("💾 Salvar / Baixar save", width="stretch", key="side_salvar"):
+            ir_para("💾 Salvar / Carregar")
         st.caption(
             "Fan remake inspirado no Cockpit Manager '14 (Cartola Games) · "
             "[DB F1 2026](http://cockpitmanager.blogspot.com/2026/05/db-f1-2026-v10-by-jonathan-daniel.html)"
