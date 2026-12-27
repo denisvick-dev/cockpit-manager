@@ -21,6 +21,9 @@ cockpit_save_*.json
 saves/
 *.zip
 
+# DBs pessoais criadas no editor (o LEIA-ME.txt é versionado)
+minhas_dbs/*.json
+
 # IDEs / sistema
 .vscode/
 .idea/

@@ -1,17 +1,11 @@
-# -*- coding: utf-8 -*-
 """Smoke test da interface Streamlit (AppTest): todas as telas e a corrida."""
 
-import os
 import re
 import time
 
 import pytest
 
-from streamlit.testing.v1 import AppTest
-
 import simulacao as sim
-
-APP = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app.py")
 
 
 MENUS = [
@@ -26,22 +20,6 @@ MENUS = [
     "💾 Salvar / Carregar",
     "❓ Como Jogar",
 ]
-
-
-@pytest.fixture()
-def app():
-    at = AppTest.from_file(APP, default_timeout=120)
-    at.run()
-    assert not at.exception, f"tela inicial quebrou: {at.exception}"
-    return at
-
-
-@pytest.fixture()
-def app_com_jogo(app, game):
-    app.session_state["game"] = game
-    app.session_state["fds"] = None
-    app.run()
-    return app
 
 
 def test_tela_inicial(app):
@@ -209,9 +187,9 @@ def test_corrida_pergunta_quando_pneu_esgota_e_o_box_automatico_esta_desligado(a
     stt = _largo(app, game, fds)
 
     pid = next(iter(stt["pit_perguntar"]))
-    stt["pit_perguntar"] = {piloto_id: False for piloto_id in stt["pit_perguntar"]}
+    stt["pit_perguntar"] = dict.fromkeys(stt["pit_perguntar"], False)
     # com o box automático desligado, o chefe decide na janela
-    stt["pit_auto_esgotado"] = {piloto_id: False for piloto_id in stt["pit_perguntar"]}
+    stt["pit_auto_esgotado"] = dict.fromkeys(stt["pit_perguntar"], False)
     stt["rep"]["info"][pid]["pneus"] = ["Macio"]
     stt["rep"]["info"][pid]["pits_plano"] = []
     stt["rep"]["info"][pid]["paradas"] = 0
@@ -263,7 +241,7 @@ def test_proxima_parada_avanca_a_transmissao(app_com_jogo, game):
     app.run()
     stt = _largo(app, game, app.session_state["fds"])
     # desliga as janelas automáticas para a corrida andar sozinha
-    stt["pit_perguntar"] = {pid: False for pid in stt["pit_perguntar"]}
+    stt["pit_perguntar"] = dict.fromkeys(stt["pit_perguntar"], False)
     app.run()
 
     botao = app.button(key="proxima_parada")
@@ -324,7 +302,7 @@ def test_alerta_de_undercut_e_resposta_imediata(app_com_jogo, game):
     app.session_state["menu"] = "🏁 Corrida"
     app.run()
     stt = _largo(app, game, app.session_state["fds"])
-    stt["pit_perguntar"] = {pid: False for pid in stt["pit_perguntar"]}
+    stt["pit_perguntar"] = dict.fromkeys(stt["pit_perguntar"], False)
     app.run()
 
     rival = _avanca_ate_rival_proximo(app, stt, atras=True)
@@ -351,7 +329,7 @@ def test_overcut_na_transmissao_avisa_e_permite_atacar(app_com_jogo, game):
     app.session_state["menu"] = "🏁 Corrida"
     app.run()
     stt = _largo(app, game, app.session_state["fds"])
-    stt["pit_perguntar"] = {pid: False for pid in stt["pit_perguntar"]}
+    stt["pit_perguntar"] = dict.fromkeys(stt["pit_perguntar"], False)
     app.run()
 
     rival = _avanca_ate_rival_proximo(app, stt, atras=False)
@@ -409,7 +387,8 @@ def test_pagina_save_grava_e_lista_slot(app_com_jogo, game, tmp_path, monkeypatc
     app.button(key="slot_salvar").click().run()
 
     assert not app.exception
-    assert (tmp_path / "carreira_teste.json").exists()
+    # slots ficam numa subpasta por usuário (no Cloud a pasta é compartilhada)
+    assert (tmp_path / "local" / "carreira_teste.json").exists()
     slots = armazenamento.listar_saves()
     assert [s["nome"] for s in slots] == ["carreira_teste"]
     assert any(df.value["Slot"].eq("carreira_teste").any() for df in app.dataframe if "Slot" in df.value.columns)
@@ -613,7 +592,7 @@ def _corrida_com_pneu_vencido(app, game, auto=True):
 
 def test_pneu_no_limite_para_no_box_automaticamente(app_com_jogo, game):
     app = app_com_jogo
-    fds, stt, pid, alvo = _corrida_com_pneu_vencido(app, game, auto=True)
+    _fds, stt, pid, alvo = _corrida_com_pneu_vencido(app, game, auto=True)
 
     assert not app.exception
     assert alvo in stt["pits"].get(pid, []), "o carro tinha de entrar no box sozinho"
@@ -624,7 +603,7 @@ def test_pneu_no_limite_para_no_box_automaticamente(app_com_jogo, game):
 
 def test_pneu_no_limite_ainda_pergunta_quando_o_automatico_esta_desligado(app_com_jogo, game):
     app = app_com_jogo
-    fds, stt, pid, alvo = _corrida_com_pneu_vencido(app, game, auto=False)
+    _fds, stt, pid, alvo = _corrida_com_pneu_vencido(app, game, auto=False)
 
     assert not app.exception
     assert stt.get("pit_aberto"), "deveria abrir a janela do Pit Stop"

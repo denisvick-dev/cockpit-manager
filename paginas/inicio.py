@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Tela inicial: escolha da DB, da equipe e do tamanho do grid (e o editor de DBs)."""
 
 import pandas as pd
@@ -23,7 +22,7 @@ def dbs_disponiveis():
         disp[f"custom:editor:{dv['meta']['id']}"] = dv
     saida = {}
     for chave, dados in disp.items():
-        norm, erros, _ = dbsmod.validar_e_normalizar(dados)
+        norm, _erros, _ = dbsmod.validar_e_normalizar(dados)
         if norm:
             saida[chave] = norm
     return saida

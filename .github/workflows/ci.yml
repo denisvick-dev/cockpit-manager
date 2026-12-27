@@ -37,6 +37,9 @@ jobs:
       - name: Testes + cobertura (piso de 75%)
         run: python -m pytest -q --cov --cov-report=term-missing
 
+      - name: Smoke das DBs embutidas (8 categorias + 8 temporadas históricas)
+        run: python tools/smoke_test_dbs.py
+
   smoke:
     runs-on: ubuntu-latest
     steps:

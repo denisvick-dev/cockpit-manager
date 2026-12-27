@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Bandeiras como IMAGENS (e não emoji).
 
@@ -14,8 +13,17 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
+import seguranca
+
 PASTA = Path(__file__).resolve().parent / "assets" / "bandeiras"
 _RE_BANDEIRA = re.compile(r"[\U0001F1E6-\U0001F1FF]{2}")
+
+# País sem PNG local: retângulo neutro em SVG (data URI) em vez de buscar na
+# internet — o jogo não deve depender de requisição externa para desenhar a tela.
+_PLACEHOLDER = "data:image/svg+xml;base64," + base64.b64encode(
+    b'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="18" viewBox="0 0 24 18">'
+    b'<rect width="24" height="18" rx="2" fill="#2A3441"/></svg>'
+).decode()
 
 
 def codigo_bandeira(emoji):
@@ -33,26 +41,30 @@ def _data_uri(codigo):
     arq = PASTA / f"{codigo}.png"
     try:
         return "data:image/png;base64," + base64.b64encode(arq.read_bytes()).decode()
-    except Exception:
+    except OSError:
         return None
 
 
 def url_bandeira(emoji):
-    """URL (data URI local, ou flagcdn se não houver arquivo) para colunas de imagem."""
+    """URL (data URI local) para colunas de imagem; vazio se não for bandeira."""
     codigo = codigo_bandeira(emoji)
     if not codigo:
         return ""
-    return _data_uri(codigo) or f"https://flagcdn.com/w80/{codigo}.png"
+    return _data_uri(codigo) or _PLACEHOLDER
 
 
 TAMANHOS = {"mini": 13, "padrao": 15, "destaque": 20, "titulo": 26, "hero": 36}
 
 
 def img_bandeira(emoji, altura=15):
-    """Tag <img> HTML da bandeira. altura em px ou nome: mini/padrao/destaque/titulo/hero."""
+    """Tag <img> HTML da bandeira. altura em px ou nome: mini/padrao/destaque/titulo/hero.
+
+    Sem código de país válido devolve o texto **escapado** — nunca cru, porque
+    esse retorno entra em `unsafe_allow_html`.
+    """
     codigo = codigo_bandeira(emoji)
     if not codigo:
-        return str(emoji or "")
+        return seguranca.esc(emoji)
     if isinstance(altura, str):
         altura = TAMANHOS.get(altura, 15)
     src = url_bandeira(emoji)
@@ -60,15 +72,22 @@ def img_bandeira(emoji, altura=15):
 
 
 def com_bandeira(emoji, texto, altura=15):
+    """Bandeira + texto, prontos para HTML. O texto é escapado (pode vir de DB)."""
     img = img_bandeira(emoji, altura)
-    return f"{img} {texto}" if img else str(texto)
+    texto = seguranca.esc(texto)
+    return f"{img} {texto}" if img else texto
 
 
 def substituir_emojis(texto, altura=14):
-    """Troca todos os emojis de bandeira dentro de um texto por <img>."""
+    """Troca todos os emojis de bandeira dentro de um texto por <img>.
+
+    O texto é escapado antes da troca: emoji de bandeira não é caractere HTML,
+    então continua sendo substituído, e qualquer marcação que venha junto (por
+    exemplo de uma notícia num save importado) fica inofensiva.
+    """
     if not texto:
         return texto
-    return _RE_BANDEIRA.sub(lambda m: img_bandeira(m.group(0), altura), str(texto))
+    return _RE_BANDEIRA.sub(lambda m: img_bandeira(m.group(0), altura), seguranca.esc(texto))
 
 
 def codigo_texto(emoji):

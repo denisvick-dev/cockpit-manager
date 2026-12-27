@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Testes das novidades: neutralizações, volta rápida, stints, lote, negociação e slots."""
 
 import json

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Patrocinadores & Finanças: extrato, gráficos e contratos."""
 
 import pandas as pd
@@ -73,7 +72,7 @@ def pagina_financas(game):
         ext = pd.DataFrame(game["extrato"])
         anos = sorted({int(a) for a in ext["temporada"]})
         if len(anos) > 1:
-            escolha = st.selectbox("Temporada", ["Todas"] + anos, key="extrato_ano")
+            escolha = st.selectbox("Temporada", ["Todas", *anos], key="extrato_ano")
             if escolha != "Todas":
                 ext = ext[ext["temporada"] == escolha]
         entradas = float(ext.loc[ext["valor"] > 0, "valor"].sum())

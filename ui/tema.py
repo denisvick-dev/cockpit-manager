@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Tema visual do Cockpit Manager.
 
 O CSS do jogo mora aqui (e não no app.py) para manter a interface legível:

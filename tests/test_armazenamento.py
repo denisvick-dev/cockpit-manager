@@ -1,0 +1,213 @@
+"""Armazenamento: escrita atômica, slots por usuário, índice e sanitização."""
+
+import json
+import os
+
+import pytest
+
+import armazenamento
+import simulacao as sim
+
+
+def _save_minimo(game):
+    return game
+
+
+def test_salvar_e_atomoico_e_nao_deixa_temporarios(game, tmp_path, monkeypatch):
+    monkeypatch.setattr(armazenamento, "PASTA_SAVES", str(tmp_path))
+    caminho = armazenamento.salvar(game, "slot")
+    assert os.path.exists(caminho)
+    arquivos = os.listdir(os.path.dirname(caminho))
+    assert not [a for a in arquivos if a.startswith(".tmp_")]
+    # o conteúdo é JSON válido e íntegro
+    with open(caminho, encoding="utf-8") as fh:
+        assert json.load(fh)["versao"] == armazenamento.VERSAO_SAVE
+
+
+def test_falha_na_escrita_preserva_o_slot_anterior(game, tmp_path, monkeypatch):
+    monkeypatch.setattr(armazenamento, "PASTA_SAVES", str(tmp_path))
+    caminho = armazenamento.salvar(game, "slot")
+    with open(caminho, encoding="utf-8") as fh:
+        antes = fh.read()
+
+    def _explodir(*_a, **_k):
+        raise OSError("disco cheio")
+
+    monkeypatch.setattr(armazenamento.os, "replace", _explodir)
+    with pytest.raises(OSError):
+        armazenamento.salvar(game, "slot")
+
+    with open(caminho, encoding="utf-8") as fh:
+        assert fh.read() == antes  # slot anterior intacto, sem JSON truncado
+    assert not [a for a in os.listdir(os.path.dirname(caminho)) if a.startswith(".tmp_")]
+
+
+def test_slots_ficam_separados_por_usuario(game, tmp_path, monkeypatch):
+    monkeypatch.setattr(armazenamento, "PASTA_SAVES", str(tmp_path))
+    armazenamento.salvar(game, "mesmo_nome", usuario="ana")
+    armazenamento.salvar(game, "mesmo_nome", usuario="bruno")
+
+    assert os.path.exists(tmp_path / "ana" / "mesmo_nome.json")
+    assert os.path.exists(tmp_path / "bruno" / "mesmo_nome.json")
+    assert [s["nome"] for s in armazenamento.listar_saves("ana")] == ["mesmo_nome"]
+    assert [s["nome"] for s in armazenamento.listar_saves("bruno")] == ["mesmo_nome"]
+
+    armazenamento.apagar("mesmo_nome", usuario="ana")
+    assert armazenamento.listar_saves("ana") == []
+    assert armazenamento.listar_saves("bruno")  # o do outro não foi afetado
+
+
+def test_listar_saves_usa_indice_e_atualiza_quando_o_arquivo_muda(game, tmp_path, monkeypatch):
+    monkeypatch.setattr(armazenamento, "PASTA_SAVES", str(tmp_path))
+    caminho = armazenamento.salvar(game, "slot")
+    indice = armazenamento.caminho_indice()
+    assert os.path.exists(indice)
+
+    primeiro = armazenamento.listar_saves()
+    assert primeiro[0]["ano"] == game["ano"]
+
+    # save alterado por fora (outra versão do jogo): o índice não pode mentir
+    game["rodada"] = 7
+    with open(caminho, "w", encoding="utf-8") as fh:
+        fh.write(armazenamento.serializar(game, identado=True))
+    depois = armazenamento.listar_saves()
+    assert depois[0]["rodada"] == 8
+
+
+def test_auto_save_info_nao_quebra_com_indice_corrompido(game, tmp_path, monkeypatch):
+    monkeypatch.setattr(armazenamento, "PASTA_SAVES", str(tmp_path))
+    armazenamento.auto_salvar(game)
+    with open(armazenamento.caminho_indice(), "w", encoding="utf-8") as fh:
+        fh.write("{ quebrado")
+    info = armazenamento.auto_save_info()
+    assert info is not None and info["ano"] == game["ano"]
+
+
+def test_serializar_nao_altera_o_game_em_memoria(game):
+    game.pop("versao", None)
+    texto = armazenamento.serializar(game)
+    assert "versao" not in game  # a versão é carimbada numa cópia rasa
+    assert json.loads(texto)["versao"] == armazenamento.VERSAO_SAVE
+
+
+def test_desserializar_rejeita_json_invalido_com_mensagem_clara():
+    with pytest.raises(ValueError, match="JSON"):
+        armazenamento.desserializar("{ não é json")
+
+
+# ------------------------------------------------------------------ segurança
+def test_migracao_limpa_marcacoes_de_texto_de_fora(game):
+    jogo = json.loads(armazenamento.serializar(game))
+    jogo["equipes"][0]["nome"] = "<img src=x onerror=alert(1)>"
+    jogo["equipes"][0]["cor"] = "red;background:url(x)"
+    jogo["pilotos"][0]["nome"] = "<script>alert(2)</script>"
+    jogo["calendario"][0]["gp"] = "<svg onload=alert(3)>"
+    jogo["noticias"].append({"texto": "<b>outra</b> notícia", "ano": 2026, "rodada": 1})
+
+    migrado, avisos = armazenamento.migrar_save(jogo)
+
+    assert "<" not in migrado["equipes"][0]["nome"]
+    assert "<" not in migrado["pilotos"][0]["nome"]
+    assert "<" not in migrado["calendario"][0]["gp"]
+    assert "<" not in migrado["noticias"][-1]["texto"]
+    assert migrado["equipes"][0]["cor"] == "#3366FF"  # cor fora do padrão hex
+    assert any("segurança" in a for a in avisos)
+
+
+def test_migracao_preserva_texto_normal_com_e_comercial(game):
+    jogo = json.loads(armazenamento.serializar(game))
+    jogo["equipes"][0]["nome"] = "A&B Racing"
+    migrado, _ = armazenamento.migrar_save(jogo)
+    # '&' não vira entidade: o mesmo nome aparece em selectbox e em HTML
+    assert migrado["equipes"][0]["nome"] == "A&B Racing"
+
+
+def test_persistente_e_aviso_do_ambiente(monkeypatch):
+    for var in ("STREAMLIT_SHARING_MODE", "STREAMLIT_CLOUD", "ST_CLOUD", "CM_STORAGE"):
+        monkeypatch.delenv(var, raising=False)
+    assert armazenamento.persistente() is True
+    assert armazenamento.aviso_ambiente() is None
+
+    monkeypatch.setenv("STREAMLIT_SHARING_MODE", "true")
+    assert armazenamento.persistente() is False
+    assert "Baixar save" in armazenamento.aviso_ambiente()
+
+    monkeypatch.setenv("CM_STORAGE", "disco")
+    assert armazenamento.persistente() is True
+
+
+def test_raiz_dados_respeita_cm_data_dir(monkeypatch, tmp_path):
+    monkeypatch.setenv("CM_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(armazenamento, "PASTA_SAVES", "saves")
+    assert armazenamento.raiz_dados() == str(tmp_path)
+    assert armazenamento.pasta_saves().startswith(str(tmp_path))
+
+
+# ------------------------------------------------------------------ histórico
+def test_pagina_save_oferece_csv_do_historico(app_com_jogo, game):
+    """Com corridas no histórico, a aba de download traz o export de carreira."""
+    for etapa in game["calendario"][:2]:
+        grid = sim.simular_classificacao(game, etapa, False)
+        resultado, _ = sim.simular_corrida(game, etapa, grid, {}, False)
+        sim.aplicar_resultado(game, etapa, grid, resultado, False)
+
+    app = app_com_jogo
+    app.session_state["menu"] = "💾 Salvar / Carregar"
+    app.run()
+
+    assert not app.exception
+    assert any("Exportar histórico" in d.label for d in app.download_button)
+
+
+def test_resultado_salvo_nao_guarda_grid_nem_eventos(game, etapa):
+    grid = sim.simular_classificacao(game, etapa, False)
+    resultado, eventos = sim.simular_corrida(game, etapa, grid, {}, False)
+    sim.aplicar_resultado(game, etapa, grid, resultado, False, eventos=eventos)
+    registro = game["resultados"][-1]
+    assert "grid" not in registro
+    assert "eventos" not in registro
+    assert registro["resultado"][0]["estrategia"]  # o que as telas leem continua
+
+
+def test_compactar_historico_encolhe_e_preserva_o_que_as_telas_usam(game):
+    etapas = game["calendario"][:2]
+    for etapa in etapas:
+        grid = sim.simular_classificacao(game, etapa, False)
+        resultado, _ = sim.simular_corrida(game, etapa, grid, {}, False)
+        sim.aplicar_resultado(game, etapa, grid, resultado, False)
+
+    antes = len(armazenamento.serializar(game))
+    piloto_id = game["resultados"][-1]["resultado"][0]["piloto_id"]
+
+    game["ano"] += 2  # simula duas temporadas depois
+    assert sim.compactar_historico(game) == 2
+    depois = len(armazenamento.serializar(game))
+
+    assert depois < antes
+    linha = game["resultados"][0]["resultado"][0]
+    assert "estrategia" not in linha
+    assert {"piloto_id", "pos", "pontos", "dnf"} <= set(linha)
+    # a forma recente do piloto (1·3·2·5·D) continua funcionando
+    assert sim.ultimas_corridas(game, piloto_id)
+    # idempotente
+    assert sim.compactar_historico(game) == 0
+
+
+def test_historico_carreira_exporta_todas_as_temporadas(game):
+    for etapa in game["calendario"][:2]:
+        grid = sim.simular_classificacao(game, etapa, False)
+        resultado, _ = sim.simular_corrida(game, etapa, grid, {}, False)
+        sim.aplicar_resultado(game, etapa, grid, resultado, False)
+    game["ano"] += 2
+    sim.compactar_historico(game)
+
+    linhas = sim.historico_carreira(game)
+
+    assert len(linhas) == 2 * len(sim.titulares(game))
+    assert {"Temporada", "GP", "Piloto", "Posição", "Pontos"} <= set(linhas[0])
+    assert all(l["Temporada"] == game["ano"] - 2 for l in linhas)
+    # o CSV sai com BOM e ';' (Excel pt-BR)
+    import pandas as pd
+
+    bruto = armazenamento.csv_bytes(pd.DataFrame(linhas))
+    assert bruto.startswith(b"\xef\xbb\xbf") and b";" in bruto

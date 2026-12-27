@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Testes do replay: pneus, pits (janela/auto/recusa), clima e vida do pneu."""
 
 import simulacao as sim
@@ -216,7 +215,7 @@ def test_clima_no_motor_muda_o_resultado(game):
     com_seco, _ = sim.simular_corrida(copy.deepcopy(game), etapa, grid, ests, False, clima=seco)
     com_chuva, eventos = sim.simular_corrida(copy.deepcopy(game), etapa, grid, ests, False, clima=chuva)
 
-    ordem = lambda res: [l["piloto_id"] for l in res]  # noqa: E731
+    ordem = lambda res: [l["piloto_id"] for l in res]
     # plano seco sem virada não altera nada (invariante de balanceamento)
     assert ordem(sem_plano) == ordem(com_seco)
     # chuva chegando no meio muda o resultado e é anunciada

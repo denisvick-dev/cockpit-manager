@@ -1,16 +1,17 @@
-# -*- coding: utf-8 -*-
 """Salvar / Carregar: slots locais (pasta `saves/`), auto-save e download do JSON."""
 
+import pandas as pd
 import streamlit as st
 
 import armazenamento
+import simulacao as sim
 
-from .comum import iniciar_novo_jogo, titulo_pagina
+from .comum import botao_csv, identidade, iniciar_novo_jogo, titulo_pagina
 
 
 def _carregar_slot(nome: str) -> None:
     try:
-        save, avisos = armazenamento.carregar(nome)
+        save, avisos = armazenamento.carregar(nome, identidade())
     except (OSError, ValueError) as e:
         st.error(f"Não consegui abrir esse slot: {e}")
         return
@@ -52,6 +53,9 @@ def pagina_save(game):
     tab_slots, tab_download, tab_novo = st.tabs(["🗂️ Slots locais", "⬇️ Baixar / Compartilhar", "🆕 Nova carreira"])
 
     with tab_slots:
+        aviso = armazenamento.aviso_ambiente()
+        if aviso:
+            st.warning(aviso, icon="⚠️")
         st.subheader("💾 Salvar a carreira atual")
         c1, c2 = st.columns([3, 1])
         equipe = next((e for e in game["equipes"] if e["id"] == game["equipe_jogador"]), {})
@@ -60,14 +64,14 @@ def pagina_save(game):
             "Nome do slot",
             value=f"carreira_{sugestao}",
             key="slot_nome",
-            help="Vira um arquivo em saves/. Salvar com um nome existente sobrescreve o slot.",
+            help=f"Vira um arquivo em saves/{identidade()}/. Salvar com um nome existente sobrescreve o slot.",
         )
         if c2.button("Salvar", type="primary", width="stretch", key="slot_salvar"):
-            caminho = armazenamento.salvar(game, nome)
+            caminho = armazenamento.salvar(game, nome, identidade())
             st.success(f"Salvo em `{caminho}`.")
             st.rerun()
 
-        auto = armazenamento.auto_save_info()
+        auto = armazenamento.auto_save_info(identidade())
         if auto:
             st.info(
                 f"💾 **Auto-save** da etapa {auto['rodada']} ({auto['ano']}) — "
@@ -77,7 +81,7 @@ def pagina_save(game):
             st.caption("O auto-save é criado automaticamente ao concluir a primeira etapa.")
 
         st.subheader("📂 Carregar um slot")
-        slots = armazenamento.listar_saves()
+        slots = armazenamento.listar_saves(identidade())
         if not slots:
             st.caption("Nenhum slot ainda — salve a carreira acima para vê-la aqui.")
         else:
@@ -88,7 +92,7 @@ def pagina_save(game):
             if c1.button("📥 Carregar este slot", width="stretch", key="slot_carregar"):
                 _carregar_slot(escolha)
             if c2.button("🗑️ Apagar este slot", width="stretch", key="slot_apagar"):
-                armazenamento.apagar(escolha)
+                armazenamento.apagar(escolha, identidade())
                 st.toast(f"Slot {escolha} apagado.", icon="🗑️")
                 st.rerun()
 
@@ -106,9 +110,26 @@ def pagina_save(game):
             "para continuar a carreira em qualquer máquina. Saves antigos são migrados automaticamente."
         )
 
+        st.divider()
+        st.subheader("📊 Histórico da carreira")
+        linhas = sim.historico_carreira(game)
+        if linhas:
+            st.caption(
+                f"{len(linhas)} resultados de corrida em todas as temporadas (as antigas vêm "
+                "compactadas: posição, pontos e abandono, sem a estratégia volta a volta)."
+            )
+            botao_csv(
+                pd.DataFrame(linhas),
+                f"carreira_{game['ano']}.csv",
+                "⬇️ Exportar histórico (CSV)",
+                key="csv_carreira",
+            )
+        else:
+            st.caption("Sem corridas no histórico ainda — o export aparece depois da primeira etapa.")
+
     with tab_novo:
         st.caption("A carreira desta sessão será encerrada (os slots em `saves/` não são afetados).")
-        if st.checkbox("Entendo que começar um jogo novo apaga a carreira atual desta sessão"):
-            if st.button("🗑️ Abandonar carreira e voltar ao início", type="primary"):
-                iniciar_novo_jogo()
-                st.rerun()
+        confirmar = st.checkbox("Entendo que começar um jogo novo apaga a carreira atual desta sessão")
+        if confirmar and st.button("🗑️ Abandonar carreira e voltar ao início", type="primary"):
+            iniciar_novo_jogo()
+            st.rerun()

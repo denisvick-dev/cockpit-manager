@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Motores: fornecedores e contratos."""
 
 import pandas as pd

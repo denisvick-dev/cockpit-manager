@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Motor de jogo do Cockpit Manager (edição Streamlit).
 
@@ -601,7 +600,7 @@ def stints_corrida(rep, pid, pits_feitas=None, pneus_manual=None):
         return []
     base_pits = (pits_feitas or {}).get(pid) or d["pits_plano"]
     paradas = sorted({int(x) for x in base_pits if 1 < int(x) < rep["voltas"]})
-    cortes = [0] + paradas + [rep["voltas"]]
+    cortes = [0, *paradas, rep["voltas"]]
     saida = []
     for i in range(len(cortes) - 1):
         inicio, fim = cortes[i] + 1, cortes[i + 1]
@@ -1048,11 +1047,11 @@ def eixos_carro(eq):
         rnd = random.Random(sum(ord(c) for c in base_txt) * 31 + 7)
         cru = [rnd.uniform(-4.5, 4.5) for _ in EIXOS_CARRO]
         media = sum(cru) / len(cru)
-        mix = {k: round(v - media, 3) for k, v in zip(EIXOS_CARRO, cru)}
+        mix = {k: round(v - media, 3) for k, v in zip(EIXOS_CARRO, cru, strict=True)}
         eq["eixos_mix"] = mix
     base = float(eq.get("nivel_carro", 80))
-    saida = {k: int(round(max(35.0, min(99.0, base + float(mix.get(k, 0.0)))))) for k in EIXOS_CARRO}
-    saida["confiabilidade"] = int(round(float(eq.get("confiabilidade", 85))))
+    saida = {k: round(max(35.0, min(99.0, base + float(mix.get(k, 0.0))))) for k in EIXOS_CARRO}
+    saida["confiabilidade"] = round(float(eq.get("confiabilidade", 85)))
     return saida
 
 
@@ -1172,6 +1171,8 @@ def aplicar_resultado(game, etapa, grid, resultado, molhado, sprint=False, event
             lancar_financa(game, "Reparos (batidas)", -danos)
             resumo.append(("Reparos de batida", -danos))
 
+    # `grid` e `eventos` só servem à transmissão (ficam em `fds`, que não é salvo):
+    # o histórico guarda o que as telas realmente leem — posição, pontos, abandono.
     registro = {
         "ano": game["ano"],
         "rodada": game["rodada"] + 1,
@@ -1179,9 +1180,7 @@ def aplicar_resultado(game, etapa, grid, resultado, molhado, sprint=False, event
         "circuito": etapa["circuito"],
         "molhado": molhado,
         "sprint": sprint,
-        "grid": grid,
         "resultado": resultado,
-        "eventos": eventos or [],
     }
     game["resultados"].append(registro)
 
@@ -1268,6 +1267,68 @@ def simular_etapas(game, quantas=1, estrategia=None):
 
 def tabela_pilotos(game):
     return sorted(titulares(game), key=lambda p: (-p["pontos"], -p["vitorias"], -p["podios"]))
+
+
+# campos da linha de resultado que só a tela daquela corrida usa
+_CAMPOS_HISTORICO = ("estrategia", "motivo", "volta_dnf", "ponto_volta_rapida", "status", "gap_seg")
+
+
+def compactar_historico(game, manter_anteriores: int = 1) -> int:
+    """Encolhe o resultado das temporadas antigas do save.
+
+    `resultados` guarda uma linha por piloto de cada corrida e é o que mais
+    cresce no save (~200 KB por temporada). O Campeonato só abre a temporada em
+    curso e `ultimas_corridas` precisa apenas de posição/abandono/pontos — das
+    temporadas anteriores sobram esses campos. Devolve quantas corridas foram
+    compactadas.
+    """
+    limite = int(game.get("ano") or 0) - manter_anteriores
+    compactadas = 0
+    for r in game.get("resultados") or []:
+        if int(r.get("ano") or 0) >= limite:
+            continue
+        linhas = r.get("resultado") or []
+        if linhas and "estrategia" not in linhas[0]:
+            continue  # já compactada
+        for linha in linhas:
+            for campo in _CAMPOS_HISTORICO:
+                linha.pop(campo, None)
+        compactadas += 1
+    return compactadas
+
+
+def historico_carreira(game):
+    """Uma linha por piloto por corrida, da carreira inteira (para exportar em CSV).
+
+    Funciona também nas temporadas compactadas: os campos que sobram
+    (posição, pontos, abandono, volta rápida) são exatamente os que a
+    exportação precisa.
+    """
+    linhas = []
+    for r in game.get("resultados") or []:
+        for l in r.get("resultado") or []:
+            p = piloto(game, l.get("piloto_id")) or {}
+            eq = equipe(game, l.get("equipe_id")) or {}
+            linhas.append(
+                {
+                    "Temporada": r.get("ano"),
+                    "Etapa": r.get("rodada"),
+                    "GP": r.get("gp"),
+                    "Circuito": r.get("circuito"),
+                    "Corrida": "Sprint" if r.get("sprint") else "Principal",
+                    "Pista": "Molhada" if r.get("molhado") else "Seca",
+                    "Piloto": p.get("nome", l.get("piloto_id", "")),
+                    "Equipe": eq.get("nome", ""),
+                    "Grid": l.get("grid"),
+                    "Posição": l.get("pos"),
+                    "Pontos": l.get("pontos"),
+                    "Abandono": "Sim" if l.get("dnf") else "Não",
+                    "Motivo": l.get("motivo", ""),
+                    "Status": l.get("status", ""),
+                    "Volta rápida": "Sim" if l.get("volta_rapida") else "Não",
+                }
+            )
+    return linhas
 
 
 def ultimas_corridas(game, piloto_id, n=5):
@@ -1469,11 +1530,10 @@ def _desbloquear(game, cid):
 
 def verificar_conquistas(game, resultado=None, etapa=None):
     eqj = equipe(game, game["equipe_jogador"])
-    if resultado:
-        if any(l["equipe_id"] == eqj["id"] and l["pos"] == 1 and not l["dnf"] for l in resultado):
-            _desbloquear(game, "primeira_vitoria")
-            if etapa is not None and desempenho_carro(game, eqj, etapa) < 75:
-                _desbloquear(game, "zebra")
+    if resultado and any(l["equipe_id"] == eqj["id"] and l["pos"] == 1 and not l["dnf"] for l in resultado):
+        _desbloquear(game, "primeira_vitoria")
+        if etapa is not None and desempenho_carro(game, eqj, etapa) < 75:
+            _desbloquear(game, "zebra")
     if eqj["caixa"] > 250:
         _desbloquear(game, "magnata")
     if eqj["vitorias_carreira"] >= 50:
@@ -1490,15 +1550,15 @@ def _evoluir_piloto(game, p, rng):
         if p["idade"] < p["auge_inicio"]:
             alvo = min(99, a[chave] + (p["potencial"] - overall(p)) * 0.16 + rng.uniform(0, 1.4))
             a[chave] = (
-                int(round(min(99, max(a[chave], alvo))))
+                round(min(99, max(a[chave], alvo)))
                 if chave != "fisico"
-                else int(round(min(97, a[chave] + rng.uniform(0, 1.0))))
+                else round(min(97, a[chave] + rng.uniform(0, 1.0)))
             )
         elif p["idade"] <= p["auge_fim"]:  # PLATÔ do auge
-            a[chave] = int(round(max(40, min(99, a[chave] + rng.gauss(0, 0.55)))))
+            a[chave] = round(max(40, min(99, a[chave] + rng.gauss(0, 0.55))))
         else:  # declínio gradual pós-auge
             queda = rng.uniform(0.6, 1.9) * (1.25 if chave in ("velocidade", "fisico", "largada") else 0.8)
-            a[chave] = int(round(max(35, a[chave] - queda)))
+            a[chave] = round(max(35, a[chave] - queda))
     if p["papel"] == "teste" and p["idade"] < p["auge_inicio"]:
         a["acerto"] = min(99, a["acerto"] + 1)  # reserva aprende no simulador
 
@@ -1648,7 +1708,7 @@ def virar_temporada(game):
     )
     # IA contrata por prestígio; a equipe do jogador fica por último (quem não
     # negociou durante o ano pega o que sobrou — às pressas, como no original)
-    ordem_mercado = sorted([e for e in game["equipes"] if e["id"] != eqj["id"]], key=lambda x: -x["prestigio"]) + [eqj]
+    ordem_mercado = [*sorted((e for e in game["equipes"] if e["id"] != eqj["id"]), key=lambda x: -x["prestigio"]), eqj]
     # fase 0 = vagas titulares (promovendo reservas se preciso), fase 1 = testes
     for fase in (0, 1):
         for e in ordem_mercado:
@@ -1747,10 +1807,11 @@ def virar_temporada(game):
     game["ano"] += 1
     game["rodada"] = 0
     game["historico_pontos"] = []
+    compactar_historico(game)
     verificar_conquistas(game)
     noticia(
         game,
-        f"📅 Temporada **{game['ano']}** no ar! {[e for e in game['equipes'] if e['id'] == eqj['id']][0]['nome']} "
+        f"📅 Temporada **{game['ano']}** no ar! {next(e['nome'] for e in game['equipes'] if e['id'] == eqj['id'])} "
         f"estreia o carro novo (nível {eqj['nivel_carro']:.0f}) no {game['calendario'][0]['gp']}. Boa sorte, chefe!",
     )
     return {

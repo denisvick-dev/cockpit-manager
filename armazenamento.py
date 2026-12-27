@@ -1,14 +1,21 @@
-# -*- coding: utf-8 -*-
 """Armazenamento das carreiras: slots locais, auto-save, migração e exportação.
 
-- **Slots**: cada carreira é um `.json` em `saves/` (uma pasta por máquina, fora
-  do Git). O jogador pode salvar com nome, carregar e apagar pela tela
-  *Salvar / Carregar*.
-- **Auto-save**: a cada etapa concluída o jogo grava `saves/_autosave.json`, então
-  fechar o navegador não custa a temporada.
+- **Slots**: cada carreira é um `.json` em `saves/<usuário>/` (fora do Git). O
+  jogador pode salvar com nome, carregar e apagar pela tela *Salvar / Carregar*.
+- **Por usuário**: o mesmo disco pode ser visitado por mais de uma pessoa (no
+  Streamlit Community Cloud a pasta é compartilhada entre todos os visitantes).
+  Cada usuário tem sua própria subpasta, então uma carreira não sobrescreve a
+  outra. O identificador vem do cookie da sessão (`paginas/comum.identidade`).
+- **Escrita atômica**: o save é gravado num arquivo temporário na mesma pasta e
+  só então promovido com `os.replace`. Se o processo cair no meio, o slot
+  anterior continua íntegro em vez de virar JSON truncado.
+- **Índice**: `saves/<usuário>/_slots.json` guarda os metadados de cada slot.
+  Listar os slots não precisa abrir (e parsear) todos os saves — que com
+  várias temporadas passam de 1 MB cada.
+- **Auto-save**: a cada etapa concluída o jogo grava `_autosave.json`.
 - **Migração**: todo save carrega `versao`. `migrar_save()` completa campos que
-  não existiam nas versões anteriores e avisa o que foi ajustado — carreiras
-  antigas continuam abrindo.
+  não existiam nas versões anteriores, **sanitiza textos** vindos de fora (um
+  `.json` baixado de outra pessoa) e avisa o que foi ajustado.
 - **CSV**: `csv_bytes()` gera CSV com `;` e BOM (abre certo no Excel em pt-BR).
 """
 
@@ -18,33 +25,128 @@ import json
 import os
 import re
 import time
+from contextlib import suppress
+
+import seguranca
+from disco import gravar_atomico, raiz_dados
 
 VERSAO_SAVE = 4
 PASTA_SAVES = "saves"
 NOME_AUTOSAVE = "_autosave"
+NOME_INDICE = "_slots"
+USUARIO_PADRAO = "local"
+
+# variáveis de ambiente que indicam filesystem efêmero (some no restart)
+_MARCAS_EFEMERAS = ("STREAMLIT_SHARING_MODE", "STREAMLIT_SHARING", "STREAMLIT_CLOUD", "ST_CLOUD")
 
 
 # ------------------------------------------------------------------ caminhos
-def pasta_saves(criar: bool = True) -> str:
-    """Pasta onde os slots ficam (ao lado do app, ignorada pelo Git)."""
-    base = os.path.join(os.path.dirname(os.path.abspath(__file__)), PASTA_SAVES)
+# `raiz_dados` vem de disco.py (compartilhado com as DBs pessoais).
+
+
+def pasta_saves(criar: bool = True, usuario: str = USUARIO_PADRAO) -> str:
+    """Pasta dos slots de um usuário (fora do Git)."""
+    # PASTA_SAVES absoluto (usado pelos testes) vence o join
+    base = os.path.join(raiz_dados(criar=False), PASTA_SAVES)
+    pasta = os.path.join(base, nome_seguro(usuario, padrao=USUARIO_PADRAO))
     if criar:
-        os.makedirs(base, exist_ok=True)
-    return base
+        os.makedirs(pasta, exist_ok=True)
+    return pasta
 
 
-def nome_seguro(nome: str) -> str:
+def nome_seguro(nome: str, padrao: str | None = None) -> str:
     """Transforma o nome digitado num nome de arquivo previsível."""
     limpo = re.sub(r"[^0-9A-Za-zÀ-ÿ _.-]", "", (nome or "").strip())
     limpo = re.sub(r"\s+", "_", limpo).strip("._-")
-    return (limpo or f"save_{time.strftime('%Y%m%d_%H%M')}")[:60]
+    if limpo:
+        return limpo[:60]
+    return padrao or f"save_{time.strftime('%Y%m%d_%H%M')}"
 
 
-def caminho_slot(nome: str) -> str:
+def caminho_slot(nome: str, usuario: str = USUARIO_PADRAO) -> str:
     # o auto-save tem nome reservado (o "_" inicial identifica o slot automático)
     if nome == NOME_AUTOSAVE:
-        return os.path.join(pasta_saves(), f"{NOME_AUTOSAVE}.json")
-    return os.path.join(pasta_saves(), f"{nome_seguro(nome)}.json")
+        return os.path.join(pasta_saves(usuario=usuario), f"{NOME_AUTOSAVE}.json")
+    return os.path.join(pasta_saves(usuario=usuario), f"{nome_seguro(nome)}.json")
+
+
+def caminho_indice(usuario: str = USUARIO_PADRAO) -> str:
+    return os.path.join(pasta_saves(usuario=usuario), f"{NOME_INDICE}.json")
+
+
+def persistente() -> bool:
+    """O disco sobrevive a um restart do servidor?
+
+    No Streamlit Community Cloud não sobrevive (e é compartilhado entre
+    visitantes). `CM_STORAGE=disco|efemero` força a resposta quando o ambiente
+    não é reconhecido.
+    """
+    forcar = (os.environ.get("CM_STORAGE") or "").strip().lower()
+    if forcar in ("disco", "persistente", "volume"):
+        return True
+    if forcar in ("efemero", "efêmero", "memoria", "cloud"):
+        return False
+    return not any(os.environ.get(v) for v in _MARCAS_EFEMERAS)
+
+
+def aviso_ambiente() -> str | None:
+    """Mensagem para a UI quando os slots não vão durar (ou `None`)."""
+    if persistente():
+        return None
+    return (
+        "⚠️ Este servidor apaga os arquivos ao reiniciar: os slots abaixo valem só "
+        "para esta sessão. Use **⬇️ Baixar save (.json)** para guardar a carreira "
+        "no seu computador."
+    )
+
+
+# ------------------------------------------------------- escrita atômica/índice
+def _ler_indice(usuario: str = USUARIO_PADRAO) -> dict:
+    caminho = caminho_indice(usuario)
+    if not os.path.exists(caminho):
+        return {}
+    try:
+        with open(caminho, encoding="utf-8") as fh:
+            dados = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return dados if isinstance(dados, dict) else {}
+
+
+def _gravar_indice(indice: dict, usuario: str = USUARIO_PADRAO) -> None:
+    # o índice é cache: falhar nele não pode derrubar o jogo
+    with suppress(OSError):
+        gravar_atomico(caminho_indice(usuario), json.dumps(indice, ensure_ascii=False, indent=1))
+
+
+def _metadados(caminho: str, nome: str) -> dict:
+    """Metadados de um slot já lido do disco (sem abrir o JSON inteiro)."""
+    info = {
+        "nome": nome,
+        "arquivo": f"{nome}.json",
+        "caminho": caminho,
+        "mtime": os.path.getmtime(caminho),
+        "modificado": time.strftime("%d/%m %H:%M", time.localtime(os.path.getmtime(caminho))),
+        "tamanho_kb": round(os.path.getsize(caminho) / 1024, 1),
+        "ano": "—",
+        "rodada": "—",
+        "equipe": "—",
+        "auto": nome == NOME_AUTOSAVE,
+        "versao": 1,
+    }
+    try:
+        with open(caminho, encoding="utf-8") as fh:
+            dados = json.load(fh)
+        info["ano"] = dados.get("ano", "—")
+        info["rodada"] = int(dados.get("rodada", 0)) + 1
+        eq_id = dados.get("equipe_jogador")
+        info["equipe"] = next(
+            (e.get("nome", "—") for e in dados.get("equipes", []) if e.get("id") == eq_id), "—"
+        )
+        info["versao"] = dados.get("versao", 1)
+    except (OSError, ValueError, TypeError):
+        info["equipe"] = "arquivo ilegível"
+    return info
 
 
 # ------------------------------------------------------------------ migração
@@ -100,6 +202,50 @@ def _remover_sprint_f1(dados: dict) -> int:
                 etapa["sprint"] = False
                 quantas += 1
     return quantas
+
+
+# campos de texto que um save traz de fora (DB importada + save baixado)
+_CAMPOS_SAVE = {
+    "equipes": ("nome", "nome_completo", "pais", "bandeira", "patrocinador"),
+    "pilotos": ("nome", "sigla", "pais", "bandeira"),
+    "motores": ("nome", "desc"),
+    "calendario": ("gp", "circuito", "pais", "bandeira", "data"),
+    "calendario_base": ("gp", "circuito", "pais", "bandeira", "data"),
+    "hall_da_fama": ("nome", "pais", "bandeira", "anos"),
+    "noticias": ("texto",),
+    "extrato": ("descricao",),
+    "patrocinadores": ("nome", "descricao", "desc"),
+}
+
+
+def _sanitizar_save(dados: dict) -> int:
+    """Neutraliza marcações HTML nos textos de um save importado.
+
+    Devolve quantos textos foram ajustados (vira aviso na tela de carregar).
+    """
+    ajustados = 0
+    for chave, campos in _CAMPOS_SAVE.items():
+        itens = dados.get(chave)
+        if not isinstance(itens, list):
+            continue
+        for item in itens:
+            if not isinstance(item, dict):
+                continue
+            for campo in campos:
+                if campo in item and item[campo] is not None:
+                    novo = seguranca.texto_seguro(item[campo], 400 if campo == "texto" else 120)
+                    if novo != str(item[campo]):
+                        ajustados += 1
+                    item[campo] = novo
+    meta = dados.get("meta")
+    if isinstance(meta, dict):
+        for campo in ("nome", "categoria", "descricao", "rotulo_fornecedor", "rotulo_corrida2"):
+            if campo in meta and meta[campo] is not None:
+                meta[campo] = seguranca.texto_seguro(meta[campo])
+    for equipe in dados.get("equipes") or []:
+        if isinstance(equipe, dict) and "cor" in equipe:
+            equipe["cor"] = seguranca.cor_segura(equipe["cor"])
+    return ajustados
 
 
 def migrar_save(dados: dict) -> tuple[dict, list[str]]:
@@ -162,122 +308,123 @@ def migrar_save(dados: dict) -> tuple[dict, list[str]]:
     for p in dados["pilotos"]:
         p["voltas_rapidas"] = int(p.get("voltas_rapidas") or 0)
         p.setdefault("aposentado", False)
+
+    ajustados = _sanitizar_save(dados)
+    if ajustados:
+        avisos.append(
+            f"{ajustados} texto(s) do arquivo tinham marcações e foram limpos "
+            "por segurança (o conteúdo é exibido como texto puro)."
+        )
+
     dados["versao"] = VERSAO_SAVE
     return dados, avisos
 
 
 # ------------------------------------------------------- (de)serialização
 def serializar(game: dict, identado: bool = False) -> str:
-    """JSON pronto para gravar/baixar (sempre com a versão atual do schema)."""
-    game["versao"] = VERSAO_SAVE
-    return json.dumps(game, ensure_ascii=False, indent=1 if identado else None)
+    """JSON pronto para gravar/baixar (sempre com a versão atual do schema).
+
+    Não altera o `game` em memória: a versão é carimbada numa cópia rasa.
+    """
+    dados = dict(game)
+    dados["versao"] = VERSAO_SAVE
+    return json.dumps(dados, ensure_ascii=False, indent=1 if identado else None)
 
 
 def desserializar(texto) -> tuple[dict, list[str]]:
     """Lê o JSON (texto ou bytes) e devolve `(save migrado, avisos)`."""
     if isinstance(texto, bytes):
         texto = texto.decode("utf-8-sig")
-    return migrar_save(json.loads(texto))
+    try:
+        dados = json.loads(texto)
+    except ValueError as e:
+        raise ValueError(f"O arquivo não é um JSON válido: {e}") from e
+    return migrar_save(dados)
 
 
 # ------------------------------------------------------------------- slots
-def salvar(game: dict, nome: str) -> str:
+def salvar(game: dict, nome: str, usuario: str = USUARIO_PADRAO) -> str:
     """Grava o save num slot e devolve o caminho do arquivo."""
-    caminho = caminho_slot(nome)
-    with open(caminho, "w", encoding="utf-8") as fh:
-        fh.write(serializar(game, identado=True))
+    caminho = caminho_slot(nome, usuario)
+    gravar_atomico(caminho, serializar(game, identado=True))
+    indice = _ler_indice(usuario)
+    slot = nome_seguro(nome) if nome != NOME_AUTOSAVE else NOME_AUTOSAVE
+    indice[slot] = _metadados(caminho, slot)
+    _gravar_indice(indice, usuario)
     return caminho
 
 
-def carregar(nome: str) -> tuple[dict, list[str]]:
-    with open(caminho_slot(nome), encoding="utf-8") as fh:
+def carregar(nome: str, usuario: str = USUARIO_PADRAO) -> tuple[dict, list[str]]:
+    with open(caminho_slot(nome, usuario), encoding="utf-8") as fh:
         return desserializar(fh.read())
 
 
-def apagar(nome: str) -> bool:
-    caminho = caminho_slot(nome)
-    if os.path.exists(caminho):
-        os.remove(caminho)
-        return True
-    return False
+def apagar(nome: str, usuario: str = USUARIO_PADRAO) -> bool:
+    caminho = caminho_slot(nome, usuario)
+    if not os.path.exists(caminho):
+        return False
+    os.remove(caminho)
+    indice = _ler_indice(usuario)
+    if indice.pop(nome_seguro(nome) if nome != NOME_AUTOSAVE else NOME_AUTOSAVE, None) is not None:
+        _gravar_indice(indice, usuario)
+    return True
 
 
-def listar_saves() -> list[dict]:
-    """Slots disponíveis, do mais recente para o mais antigo."""
-    pasta = pasta_saves()
-    itens = []
-    for arq in os.listdir(pasta):
-        if not arq.endswith(".json"):
+def listar_saves(usuario: str = USUARIO_PADRAO) -> list[dict]:
+    """Slots disponíveis, do mais recente para o mais antigo.
+
+    Usa o índice (`_slots.json`) e só abre o save quando o metadado está faltando
+    ou o arquivo mudou por fora — listar não custa parsear cada carreira.
+    """
+    pasta = pasta_saves(usuario=usuario)
+    indice = _ler_indice(usuario)
+    itens, mudou = [], False
+    for arq in sorted(os.listdir(pasta)):
+        if not arq.endswith(".json") or arq == f"{NOME_INDICE}.json":
             continue
         caminho = os.path.join(pasta, arq)
         nome = arq[:-5]
-        info = {
-            "nome": nome,
-            "arquivo": arq,
-            "caminho": caminho,
-            "mtime": os.path.getmtime(caminho),
-            "modificado": time.strftime("%d/%m %H:%M", time.localtime(os.path.getmtime(caminho))),
-            "tamanho_kb": round(os.path.getsize(caminho) / 1024, 1),
-            "ano": "—",
-            "rodada": "—",
-            "equipe": "—",
-            "auto": nome == NOME_AUTOSAVE,
-            "versao": 1,
-        }
-        try:
-            with open(caminho, encoding="utf-8") as fh:
-                dados = json.load(fh)
-            info["ano"] = dados.get("ano", "—")
-            info["rodada"] = int(dados.get("rodada", 0)) + 1
-            eq_id = dados.get("equipe_jogador")
-            info["equipe"] = next((e.get("nome", "—") for e in dados.get("equipes", []) if e.get("id") == eq_id), "—")
-            info["versao"] = dados.get("versao", 1)
-        except (OSError, ValueError):
-            info["equipe"] = "arquivo ilegível"
+        guardado = indice.get(nome)
+        if guardado and guardado.get("mtime") == os.path.getmtime(caminho):
+            info = dict(guardado)
+            info["caminho"] = caminho
+        else:
+            info = _metadados(caminho, nome)
+            indice[nome] = info
+            mudou = True
         itens.append(info)
+    if mudou:
+        _gravar_indice(indice, usuario)
     return sorted(itens, key=lambda x: x["mtime"], reverse=True)
 
 
 # ---------------------------------------------------------------- auto-save
-def auto_salvar(game: dict) -> str:
+def auto_salvar(game: dict, usuario: str = USUARIO_PADRAO) -> str:
     """Grava o auto-save (silencioso: nunca derruba o jogo por erro de disco)."""
     try:
-        return salvar(game, NOME_AUTOSAVE)
+        return salvar(game, NOME_AUTOSAVE, usuario)
     except OSError:
         return ""
 
 
-def auto_save_info() -> dict | None:
+def auto_save_info(usuario: str = USUARIO_PADRAO) -> dict | None:
     """Metadados do auto-save, se existir (usado na barra lateral).
 
-    Lê só o arquivo do auto-save: a barra lateral roda em toda interação e não
-    pode varrer a pasta inteira de slots.
+    Lê só o índice (ou, no máximo, o arquivo do auto-save): a barra lateral roda
+    em toda interação e não pode varrer a pasta inteira de slots.
     """
-    caminho = caminho_slot(NOME_AUTOSAVE)
+    caminho = caminho_slot(NOME_AUTOSAVE, usuario)
     if not os.path.exists(caminho):
         return None
-    info = {
-        "nome": NOME_AUTOSAVE,
-        "caminho": caminho,
-        "auto": True,
-        "ano": "—",
-        "rodada": "—",
-        "equipe": "—",
-        "versao": 1,
-    }
-    try:
-        with open(caminho, encoding="utf-8") as fh:
-            dados = json.load(fh)
-        info["ano"] = dados.get("ano", "—")
-        info["rodada"] = int(dados.get("rodada", 0)) + 1
-        info["equipe"] = next(
-            (e.get("nome", "—") for e in dados.get("equipes", []) if e.get("id") == dados.get("equipe_jogador")),
-            "—",
-        )
-        info["versao"] = dados.get("versao", 1)
-    except (OSError, ValueError):
+    guardado = _ler_indice(usuario).get(NOME_AUTOSAVE)
+    if guardado and guardado.get("mtime") == os.path.getmtime(caminho):
+        return dict(guardado, caminho=caminho)
+    info = _metadados(caminho, NOME_AUTOSAVE)
+    if info["equipe"] == "arquivo ilegível":
         return None
-    info["modificado"] = time.strftime("%d/%m %H:%M", time.localtime(os.path.getmtime(caminho)))
+    indice = _ler_indice(usuario)
+    indice[NOME_AUTOSAVE] = info
+    _gravar_indice(indice, usuario)
     return info
 
 

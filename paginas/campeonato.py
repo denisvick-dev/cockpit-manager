@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Campeonato: pilotos, construtores e evolução."""
 
 import pandas as pd
