@@ -1,16 +1,11 @@
 """Smoke test da interface Streamlit (AppTest): todas as telas e a corrida."""
 
-import os
 import re
 import time
 
 import pytest
 
-from streamlit.testing.v1 import AppTest
-
 import simulacao as sim
-
-APP = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app.py")
 
 
 MENUS = [
@@ -25,22 +20,6 @@ MENUS = [
     "💾 Salvar / Carregar",
     "❓ Como Jogar",
 ]
-
-
-@pytest.fixture()
-def app():
-    at = AppTest.from_file(APP, default_timeout=120)
-    at.run()
-    assert not at.exception, f"tela inicial quebrou: {at.exception}"
-    return at
-
-
-@pytest.fixture()
-def app_com_jogo(app, game):
-    app.session_state["game"] = game
-    app.session_state["fds"] = None
-    app.run()
-    return app
 
 
 def test_tela_inicial(app):

@@ -144,6 +144,21 @@ def test_raiz_dados_respeita_cm_data_dir(monkeypatch, tmp_path):
 
 
 # ------------------------------------------------------------------ histórico
+def test_pagina_save_oferece_csv_do_historico(app_com_jogo, game):
+    """Com corridas no histórico, a aba de download traz o export de carreira."""
+    for etapa in game["calendario"][:2]:
+        grid = sim.simular_classificacao(game, etapa, False)
+        resultado, _ = sim.simular_corrida(game, etapa, grid, {}, False)
+        sim.aplicar_resultado(game, etapa, grid, resultado, False)
+
+    app = app_com_jogo
+    app.session_state["menu"] = "💾 Salvar / Carregar"
+    app.run()
+
+    assert not app.exception
+    assert any("Exportar histórico" in d.label for d in app.download_button)
+
+
 def test_resultado_salvo_nao_guarda_grid_nem_eventos(game, etapa):
     grid = sim.simular_classificacao(game, etapa, False)
     resultado, eventos = sim.simular_corrida(game, etapa, grid, {}, False)

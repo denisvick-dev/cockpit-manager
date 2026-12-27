@@ -4,12 +4,15 @@ import os
 import sys
 
 import pytest
+from streamlit.testing.v1 import AppTest
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if RAIZ not in sys.path:
     sys.path.insert(0, RAIZ)
 
 import simulacao as sim
+
+APP = os.path.join(RAIZ, "app.py")
 
 
 @pytest.fixture()
@@ -39,6 +42,24 @@ def etapa_seca(etapa):
     e["desgaste"] = 1.8
     e["ultrap"] = 0.5
     return e
+
+
+@pytest.fixture()
+def app():
+    """App na tela inicial (sem carreira)."""
+    at = AppTest.from_file(APP, default_timeout=120)
+    at.run()
+    assert not at.exception, f"tela inicial quebrou: {at.exception}"
+    return at
+
+
+@pytest.fixture()
+def app_com_jogo(app, game):
+    """App já com uma carreira carregada."""
+    app.session_state["game"] = game
+    app.session_state["fds"] = None
+    app.run()
+    return app
 
 
 @pytest.fixture(autouse=True)
