@@ -9,16 +9,51 @@ import dbs as dbsmod
 import editor_db
 import simulacao as sim
 
-from .comum import CFG_BANDEIRA, MENUS, cabecalho_inicial, flash, identidade
+from .comum import (
+    CFG_BANDEIRA,
+    MENUS,
+    cabecalho_inicial,
+    flash,
+    identidade,
+    nome_gerente,
+)
 
 
-def dbs_disponiveis():
-    """DBs embutidas + personalizadas salvas em minhas_dbs/ + validadas no editor."""
+def _assinatura_dbs_disco():
+    """(nome, mtime, tamanho) de cada DB pessoal: muda quando o jogador edita/importa/exclui."""
+    try:
+        from dbs.personalizadas import pasta_dbs
+
+        pasta = pasta_dbs()
+        if not pasta.exists():
+            return ()
+        itens = []
+        for arq in sorted(pasta.glob("*.json")):
+            try:
+                info = arq.stat()
+            except OSError:
+                continue  # arquivo que sumiu no meio da varredura
+            itens.append((arq.name, info.st_mtime_ns, info.st_size))
+        return tuple(itens)
+    except Exception:
+        return ()
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def _catalogo_dbs(assinatura_disco, versao_validada):
+    """Catálogo montado e validado uma única vez por conteúdo de disco.
+
+    Montar o catálogo custa ~2 ms sem DB pessoal e ~54 ms com 25 (ler + validar cada
+    JSON). A tela inicial roda a cada interação — o seletor de DB não está num
+    `st.form` — então, sem cache, o jogador pagava esse custo em todo clique.
+    A assinatura do disco e a versão da DB validada no editor são a chave: mexeu em
+    uma DB, o catálogo é reconstruído na próxima execução.
+    """
     disp = dbsmod.dbs_embutidas()
     personalizadas, _ = dbsmod.carregar_dbs_personalizadas()
     disp.update(personalizadas)
-    if st.session_state.get("db_validada"):
-        dv = st.session_state.db_validada
+    dv = st.session_state.get("db_validada")
+    if dv:
         disp[f"custom:editor:{dv['meta']['id']}"] = dv
     saida = {}
     for chave, dados in disp.items():
@@ -26,6 +61,13 @@ def dbs_disponiveis():
         if norm:
             saida[chave] = norm
     return saida
+
+
+def dbs_disponiveis():
+    """DBs embutidas + personalizadas salvas em minhas_dbs/ + validadas no editor."""
+    return _catalogo_dbs(
+        _assinatura_dbs_disco(), st.session_state.get("db_validada_versao", 0)
+    )
 
 
 def _slider_grid(sel_db, key_suffix=""):
@@ -167,7 +209,7 @@ def tela_inicial():
             st.session_state.game = sim.criar_novo_jogo(
                 eq_id, int(semente), incluir, imp, db_dados=sel_db, qtd_pilotos=qtd_grid
             )
-            st.session_state.game["gerente"] = str(st.session_state.get("gerente", "") or "").strip()
+            st.session_state.game["gerente"] = nome_gerente()
             st.session_state.fds = None
             st.session_state.menu = MENUS[0]
             flash(
@@ -254,7 +296,7 @@ def tela_inicial():
                     pilotos_custom=contr,
                     db_dados=sel_db,
                 )
-                st.session_state.game["gerente"] = str(st.session_state.get("gerente", "") or "").strip()
+                st.session_state.game["gerente"] = nome_gerente()
                 st.session_state.fds = None
                 st.session_state.menu = MENUS[0]
                 flash("success", f"A {nome_custom} nasceu na {meta.get('categoria')}! Boa sorte, chefe!")

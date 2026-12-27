@@ -251,12 +251,11 @@ def test_schema_minimo_garante_tudo_que_o_motor_le(game):
     carreira no meio da temporada.
     """
     import ast
-    import io
     import os
 
     sim.simular_etapas(game, quantas=1)  # materializa os campos criados preguiçosamente
     raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    with io.open(os.path.join(raiz, "simulacao.py"), encoding="utf-8") as fh:
+    with open(os.path.join(raiz, "simulacao.py"), encoding="utf-8") as fh:
         arvore = ast.parse(fh.read())
 
     lidas = set()
@@ -298,3 +297,17 @@ def test_slot_salvo_aparece_na_tela_inicial(app_com_jogo, tmp_path, monkeypatch)
     # AppTest expõe os rótulos (já passados pelo format_func), não os valores
     opcoes = app.selectbox(key="inicio_slot").options
     assert len(opcoes) == 1 and "carreira_ana" in opcoes[0]
+
+
+def test_nome_digitado_na_tela_inicial_entra_limpo_no_jogo(app):
+    """O nome do gerente é HTML de verdade na tela: entra limpo no jogo, não escapa do escape.
+
+    Fecha a porta na entrada (a sanitização na carga cobre saves vindos de fora).
+    """
+    app.text_input[0].set_value("<img src=x onerror=alert(1)> Ana").run()
+    assert not app.exception
+
+    app.button[[b.label for b in app.button].index("🚥 Iniciar carreira")].click().run()
+    assert not app.exception
+
+    assert app.session_state["game"]["gerente"] == "img src=x onerror=alert(1) Ana"

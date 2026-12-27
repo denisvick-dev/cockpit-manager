@@ -9,6 +9,7 @@ import streamlit as st
 
 import armazenamento
 import bandeiras as bnd
+import seguranca
 import simulacao as sim
 
 MENUS = [
@@ -88,6 +89,16 @@ def identidade() -> str:
             bruto, padrao=armazenamento.USUARIO_PADRAO
         )
     return st.session_state.usuario
+
+
+def nome_gerente() -> str:
+    """Nome digitado na tela inicial, sem marcações.
+
+    Viaja dentro do save (que pode ser compartilhado) e é renderizado no
+    cabeçalho do Escritório dentro de HTML — por isso sai limpo daqui também,
+    além da sanitização na carga e do escape na renderização.
+    """
+    return seguranca.texto_seguro(str(st.session_state.get("gerente", "") or "").strip(), 60)
 
 
 def _continuar_da_corrida():
