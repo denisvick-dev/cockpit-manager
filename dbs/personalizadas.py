@@ -34,8 +34,10 @@ def carregar_dbs_personalizadas():
                         problemas.append(f"{arq.name}: {'; '.join(erros)}")
                 except Exception as e:
                     problemas.append(f"{arq.name}: {e}")
-    except Exception:
-        pass
+    except Exception as e:
+        # pasta ilegível/sumindo: as DBs embutidas continuam valendo, mas o
+        # jogador precisa saber por que as pessoais não apareceram
+        problemas.append(f"pasta de DBs pessoais: {e}")
     return saida, problemas
 
 

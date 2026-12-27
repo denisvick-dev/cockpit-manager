@@ -65,6 +65,8 @@ def _cookie(chave: str, criar: bool = False) -> str:
             cookies[chave] = valor
         return valor
     except Exception:
+        # `st.context.cookies` não existe em toda versão do Streamlit (e o AppTest
+        # entrega um MagicMock): sem cookie, o jogo segue sem identidade persistida.
         return ""
 
 
