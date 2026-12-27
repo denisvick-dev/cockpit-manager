@@ -32,39 +32,79 @@ streamlit run app.py
 Abre em `http://localhost:8501`. Para publicar de graça, suba a pasta no
 [Streamlit Community Cloud](https://streamlit.io/cloud) apontando para `app.py`.
 
+### ⚙️ Configuração (opcional)
+
+Três variáveis de ambiente, todas com bom padrão — o jogo roda sem nenhuma:
+
+| Variável | Para que serve |
+|---|---|
+| `CM_DATA_DIR` | Pasta dos dados do jogo (`saves/` e `minhas_dbs/`). Use um volume persistente quando publicar; o padrão é ao lado do código. |
+| `CM_USER` | Nome do jogador: separa os slots de quem usa a mesma máquina (ou o mesmo deploy). |
+| `CM_STORAGE` | `disco` ou `efemero`: força a detecção de filesystem efêmero quando o ambiente não é reconhecido. |
+
+⚠️ **No Streamlit Community Cloud o disco é compartilhado entre visitantes e apagado a
+cada restart.** O jogo detecta isso, isola os slots por navegador (cookie) e avisa na tela:
+aí a forma confiável de guardar a carreira é **⬇️ Baixar save (.json)** e carregar na tela
+inicial. Em máquina própria ou num volume (`CM_DATA_DIR`), os slots são permanentes.
+
 ### 🧪 Testes e lint
 
 ```bash
 pip install -r requirements.txt -r requirements-dev.txt
-ruff check .      # lint (config em pyproject.toml)
-python -m pytest --cov  # 91 testes + cobertura (piso de 75%)
+ruff check .             # lint: E/F/W + bugbear, simplificações e pyupgrade (pyproject.toml)
+python -m pytest --cov   # 118 testes + cobertura (piso de 75%, hoje ~84%)
+python tools/smoke_test_dbs.py   # valida as 8 DBs e simula 1 etapa + virada em cada uma
 ```
 
-O **GitHub Actions** (`.github/workflows/ci.yml`) roda ruff + pytest em Python 3.12/3.13
-e um job de *smoke* que sobe o Streamlit e checa `/_stcore/health` (as dependências fixadas
-pedem **Python 3.12+**).
+O **GitHub Actions** (`.github/workflows/ci.yml`) roda ruff + pytest + o smoke das DBs em
+Python 3.12/3.13 e um job que sobe o Streamlit e checa `/_stcore/health` (as dependências
+fixadas pedem **Python 3.12+**). O **Dependabot** (`.github/dependabot.yml`) abre PRs de
+atualização de `requirements*.txt` e das actions, que passam pelo mesmo pipeline.
 
 ## 📁 Estrutura
 
 | Arquivo | Função |
 |---|---|
-| `app.py` | Ponto de entrada: estado da sessão, barra lateral e roteamento entre as páginas (~250 linhas) |
-| `paginas/` | Uma página por arquivo: `inicio`, `escritorio`, `corrida`, `carro`, `pilotos`, `motores`, `financas`, `campeonato`, `hall`, `save`, `ajuda` + `comum.py` com os componentes compartilhados |
-| `armazenamento.py` | Saves em **slots** (`saves/`), **auto-save** a cada etapa, **migração** de saves antigos (schema versionado) e exportação CSV |
+| `app.py` | Ponto de entrada: estado da sessão, barra lateral e roteamento entre as páginas (~150 linhas) |
+| `paginas/` | Uma página por arquivo: `inicio`, `escritorio`, `corrida`, `carro`, `pilotos`, `motores`, `financas`, `campeonato`, `hall`, `save`, `ajuda` + `comum.py` com os componentes compartilhados e a identidade do jogador |
+| `armazenamento.py` | Saves em **slots por usuário** (`saves/<usuário>/`), **auto-save** a cada etapa, escrita **atômica**, índice de slots, **migração** de saves antigos (schema versionado) e exportação CSV |
+| `disco.py` | Raiz de dados (`CM_DATA_DIR`) e escrita atômica — compartilhada por saves e DBs pessoais |
+| `seguranca.py` | Texto de DBs e saves vindos de fora: remove marcações na entrada, escapa na saída e valida cores CSS |
 | `ui/tema.py` | **Design system**: todo o CSS do jogo (tokens `--cm-font-*`, painéis, tabelas ao vivo, cartões de undercut/overcut, barra lateral, responsivo e acessibilidade) + `aplicar()` chamado uma vez no início do app |
 | `simulacao.py` | Motor do jogo: classificação, corrida, estratégia, desenvolvimento, finanças, mercado, evolução e virada de temporada |
 | `dados2026.py` | A DB F1 2026: 11 equipes, 49 pilotos, 10 motores, calendário de 24 etapas |
-| `dbs.py` | Sistema de DBs: **F1 2026** (corrida única por fim de semana, sem Sprint), **F1 Academy** (18 Tatuus idênticos, grade real de 2026), **F1 Legends** (Schumacher, Senna, Fangio… nos circuitos clássicos), **F1 Históricas** (8 temporadas âncora: 1950·1960·…·2020 com grids, motores e calendários reais da época), **Fórmula Indy** (25 carros, 18 etapas, Indy 500), **Indy Legends** (Foyt, Unser, Mario Andretti nos ovais históricos), **Stock Car** (34 SUVs V8, sprint+principal), **DTM** (GT3, 2 corridas/etapa) + validação de DBs personalizadas |
+| `dbs/` | Sistema de DBs, um módulo por categoria: **F1 2026** (`f1_2026`, corrida única por fim de semana, sem Sprint), **F1 Academy** (`academy`, 18 Tatuus idênticos, grade real de 2026), **F1 Legends** (`legends`, Schumacher, Senna, Fangio… nos circuitos clássicos), **F1 Históricas** (`historicas`, 8 temporadas âncora: 1950·1960·…·2020 com grids, motores e calendários reais da época), **Fórmula Indy** + **Indy Legends** (`indy`), **Stock Car** (`stock`, 34 SUVs V8, sprint+principal), **DTM** (`dtm`, GT3, 2 corridas/etapa) — mais `_base` (construtores), `_pontuacao`, `grade`, `validacao` (valida DB de terceiros) e `personalizadas` (suas DBs em disco) |
 | `editor_db.py` | Editor de DBs na tela inicial: edite equipes/pilotos/calendário/fornecedores, valide, baixe/compartilhe o `.json` e jogue na hora |
 | `bandeiras.py` + `assets/bandeiras/` | Bandeiras dos países como **imagens PNG locais** (o Windows não renderiza emoji de bandeira!) — 45 países padronizados em 96×72 px, fonte: flagcdn.com / flag-icons (domínio público) |
 | `tools/padronizar_bandeiras.py` | Regenera/atualiza as bandeiras: baixa do flagcdn e encaixa todas no mesmo tamanho, sem distorcer (`python tools/padronizar_bandeiras.py`) |
-| `saves/` | (criada ao salvar) Slots e o `_autosave.json` da sua carreira — fora do Git |
+| `saves/` | (criada ao salvar) Slots e o `_autosave.json` da sua carreira, numa subpasta por usuário — fora do Git |
 | `minhas_dbs/` | (criada ao salvar) Suas DBs personalizadas em `.json` viram opções permanentes na lista de DBs |
-| `.streamlit/config.toml` | Tema escuro profissional (design system do jogo) |
-| `tests/` | Suíte **pytest** (91 testes): determinismo e pontuação do motor, replay/pits (janela, automático, box por fim de pneu, recusa, clima, undercut/overcut), tema/save em JSON e smoke test de todas as telas com `AppTest` |
-| `requirements.txt` / `requirements-dev.txt` | `streamlit` + `pandas` / `pytest` + `ruff` |
-| `pyproject.toml` | Configuração do **ruff** (lint) e do **pytest** |
-| `.github/workflows/ci.yml` | CI: lint + testes com **cobertura (piso de 75%)** em Python 3.12/3.13 + smoke do servidor Streamlit |
+| `.streamlit/config.toml` | Tema escuro profissional (design system do jogo) — só registra as fontes que o CSS usa |
+| `tests/` | Suíte **pytest** (118 testes): determinismo e pontuação do motor, replay/pits (janela, automático, box por fim de pneu, recusa, clima, undercut/overcut), armazenamento (escrita atômica, slots por usuário, sanitização), editor de DBs, tema/save em JSON e smoke test de todas as telas com `AppTest` |
+| `requirements.txt` / `requirements-dev.txt` | runtime (`streamlit` + `pandas`) / dev (`pytest` + `pytest-cov` + `ruff`) |
+| `pyproject.toml` | Configuração do **ruff** (lint, mira py312) e do **pytest**/cobertura |
+| `.github/workflows/ci.yml` | CI: lint + testes com **cobertura (piso de 75%)** em Python 3.12/3.13 + smoke das DBs + smoke do servidor Streamlit |
+| `.github/dependabot.yml` | PRs semanais de dependência (runtime e dev separados) e das actions do CI |
+
+## 🛡️ Robustez e segurança
+
+- **DBs e saves de terceiros são sanitizados.** O editor permite baixar, compartilhar e
+  carregar o `.json` de outro criador, e nomes de equipe/piloto/GP aparecem dentro de blocos
+  HTML: um nome como `<img src=x onerror=…>` passava pela validação e executava no navegador
+  de quem importou. Agora o texto é limpo na entrada (`seguranca.texto_seguro`, em
+  `dbs/validacao.py` e na migração de saves), escapado de novo na saída (`bandeiras.py` e os
+  componentes HTML) e a cor da equipe só aceita hex — ela vai dentro de `style="…"`.
+- **Nada de arquivo pela metade.** Saves e DBs pessoais são gravados num temporário e
+  promovidos com `os.replace` (`disco.py`): se o processo cair no meio, o slot anterior
+  continua íntegro em vez de virar JSON truncado.
+- **Slots separados por jogador.** `saves/<usuário>/` (cookie da sessão ou `CM_USER`), porque
+  num deploy compartilhado uma carreira não pode sobrescrever a de outra pessoa. Listar os
+  slots lê um índice em vez de parsear cada save.
+- **Save que não infla.** O histórico não guarda mais o grid e os eventos da transmissão (que
+  só a tela da corrida usa) e as temporadas antigas perdem a estratégia volta a volta:
+  ~35% menos logo de cara, e a barra lateral não serializa o save inteiro a cada interação.
+- **Qualidade automatizada.** ruff com bugbear/simplificações/pyupgrade mirando py312, CI
+  rodando o smoke das 8 DBs (+8 temporadas históricas) e Dependabot semanal.
 
 ## 🆕 Últimas melhorias (v3)
 
@@ -209,8 +249,14 @@ pedem **Python 3.12+**).
 
 ## 💾 Salvando
 
-O jogo vive na sessão do Streamlit. Use **💾 Salvar / Carregar** (ou o botão na barra lateral)
-para baixar o save em `.json` e continuar depois na tela inicial.
+O jogo vive na sessão do Streamlit. Use **💾 Salvar / Carregar** para gravar em slots
+(`saves/<usuário>/`, com escrita atômica: uma queda no meio da gravação não corrompe o slot
+anterior), baixar o save em `.json` e continuar depois na tela inicial. O auto-save roda a
+cada etapa concluída, e saves de versões antigas são migrados na carga.
+
+O histórico de corridas encolhe sozinho: das temporadas anteriores ficam posição, pontos e
+abandono — o que o Campeonato e a forma recente dos pilotos realmente usam — em vez de
+guardar a estratégia volta a volta para sempre.
 
 ## ⚖️ Créditos e aviso
 

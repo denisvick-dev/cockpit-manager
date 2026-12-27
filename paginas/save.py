@@ -1,10 +1,12 @@
 """Salvar / Carregar: slots locais (pasta `saves/`), auto-save e download do JSON."""
 
+import pandas as pd
 import streamlit as st
 
 import armazenamento
+import simulacao as sim
 
-from .comum import identidade, iniciar_novo_jogo, titulo_pagina
+from .comum import botao_csv, identidade, iniciar_novo_jogo, titulo_pagina
 
 
 def _carregar_slot(nome: str) -> None:
@@ -107,6 +109,23 @@ def pagina_save(game):
             f"Formato **v{armazenamento.VERSAO_SAVE}** — guarde o arquivo e carregue na tela inicial "
             "para continuar a carreira em qualquer máquina. Saves antigos são migrados automaticamente."
         )
+
+        st.divider()
+        st.subheader("📊 Histórico da carreira")
+        linhas = sim.historico_carreira(game)
+        if linhas:
+            st.caption(
+                f"{len(linhas)} resultados de corrida em todas as temporadas (as antigas vêm "
+                "compactadas: posição, pontos e abandono, sem a estratégia volta a volta)."
+            )
+            botao_csv(
+                pd.DataFrame(linhas),
+                f"carreira_{game['ano']}.csv",
+                "⬇️ Exportar histórico (CSV)",
+                key="csv_carreira",
+            )
+        else:
+            st.caption("Sem corridas no histórico ainda — o export aparece depois da primeira etapa.")
 
     with tab_novo:
         st.caption("A carreira desta sessão será encerrada (os slots em `saves/` não são afetados).")

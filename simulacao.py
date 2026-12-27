@@ -1297,6 +1297,40 @@ def compactar_historico(game, manter_anteriores: int = 1) -> int:
     return compactadas
 
 
+def historico_carreira(game):
+    """Uma linha por piloto por corrida, da carreira inteira (para exportar em CSV).
+
+    Funciona também nas temporadas compactadas: os campos que sobram
+    (posição, pontos, abandono, volta rápida) são exatamente os que a
+    exportação precisa.
+    """
+    linhas = []
+    for r in game.get("resultados") or []:
+        for l in r.get("resultado") or []:
+            p = piloto(game, l.get("piloto_id")) or {}
+            eq = equipe(game, l.get("equipe_id")) or {}
+            linhas.append(
+                {
+                    "Temporada": r.get("ano"),
+                    "Etapa": r.get("rodada"),
+                    "GP": r.get("gp"),
+                    "Circuito": r.get("circuito"),
+                    "Corrida": "Sprint" if r.get("sprint") else "Principal",
+                    "Pista": "Molhada" if r.get("molhado") else "Seca",
+                    "Piloto": p.get("nome", l.get("piloto_id", "")),
+                    "Equipe": eq.get("nome", ""),
+                    "Grid": l.get("grid"),
+                    "Posição": l.get("pos"),
+                    "Pontos": l.get("pontos"),
+                    "Abandono": "Sim" if l.get("dnf") else "Não",
+                    "Motivo": l.get("motivo", ""),
+                    "Status": l.get("status", ""),
+                    "Volta rápida": "Sim" if l.get("volta_rapida") else "Não",
+                }
+            )
+    return linhas
+
+
 def ultimas_corridas(game, piloto_id, n=5):
     """Resultados recentes do piloto (mais antigo → mais recente), como
     [{"rodada": i, "pos": p, "dnf": bool, "pontos": pts, "gp": nome}]."""

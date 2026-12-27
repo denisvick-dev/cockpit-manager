@@ -176,3 +176,23 @@ def test_compactar_historico_encolhe_e_preserva_o_que_as_telas_usam(game):
     assert sim.ultimas_corridas(game, piloto_id)
     # idempotente
     assert sim.compactar_historico(game) == 0
+
+
+def test_historico_carreira_exporta_todas_as_temporadas(game):
+    for etapa in game["calendario"][:2]:
+        grid = sim.simular_classificacao(game, etapa, False)
+        resultado, _ = sim.simular_corrida(game, etapa, grid, {}, False)
+        sim.aplicar_resultado(game, etapa, grid, resultado, False)
+    game["ano"] += 2
+    sim.compactar_historico(game)
+
+    linhas = sim.historico_carreira(game)
+
+    assert len(linhas) == 2 * len(sim.titulares(game))
+    assert {"Temporada", "GP", "Piloto", "Posição", "Pontos"} <= set(linhas[0])
+    assert all(l["Temporada"] == game["ano"] - 2 for l in linhas)
+    # o CSV sai com BOM e ';' (Excel pt-BR)
+    import pandas as pd
+
+    bruto = armazenamento.csv_bytes(pd.DataFrame(linhas))
+    assert bruto.startswith(b"\xef\xbb\xbf") and b";" in bruto
