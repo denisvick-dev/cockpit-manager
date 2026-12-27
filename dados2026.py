@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 DB F1 2026 para o Cockpit Manager (edição Streamlit).
 

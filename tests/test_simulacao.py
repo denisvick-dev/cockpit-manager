@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Testes do motor: determinismo, pontuação, abandonos e tabelas."""
 
 import copy

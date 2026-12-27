@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Editor de DBs do Cockpit Manager (aba "Criar / editar DB").
 
@@ -120,7 +119,7 @@ def df_fornecedores(db_dados):
 def _linhas(df):
     if df is None:
         return []
-    return [r for r in df.fillna("").to_dict("records")]
+    return list(df.fillna("").to_dict("records"))
 
 
 def reconstruir(meta, dfe, dfp, dfc, dfm, base):
@@ -339,7 +338,7 @@ def aba_editor_db(dbs_disponiveis):
             height=420,
             column_config={
                 "Papel": st.column_config.SelectboxColumn("Papel", options=["P1", "P2", "P3", "P4", "teste", "livre"]),
-                "Equipe": st.column_config.SelectboxColumn("Equipe", options=_nomes_equipes(ed) + [""]),
+                "Equipe": st.column_config.SelectboxColumn("Equipe", options=[*_nomes_equipes(ed), ""]),
             },
         )
     with tab_c:

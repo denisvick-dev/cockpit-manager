@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Fixtures compartilhadas dos testes do Cockpit Manager."""
 
 import os
@@ -10,7 +9,7 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if RAIZ not in sys.path:
     sys.path.insert(0, RAIZ)
 
-import simulacao as sim  # noqa: E402
+import simulacao as sim
 
 
 @pytest.fixture()

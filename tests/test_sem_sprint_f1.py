@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """A F1 não tem mais corrida sprint; as outras DBs mantêm suas duas corridas."""
 
 import json

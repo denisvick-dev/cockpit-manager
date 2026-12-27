@@ -1,21 +1,37 @@
 # Ferramentas de qualidade do Cockpit Manager (ruff + pytest).
 # Instalação: pip install -r requirements.txt -r requirements-dev.txt
+#
+# O jogo exige Python 3.12+ (é o que os pins de requirements.txt pedem), então
+# o ruff mira py312 e as regras de modernização (UP) valem para todo o código.
 
 [tool.ruff]
 line-length = 120
-target-version = "py311"
+target-version = "py312"
 exclude = [".venv", "minhas_dbs", "__pycache__"]
 
 [tool.ruff.lint]
-# Regras essenciais (E/F/W) sem exigir refatoração cosmética do app de 1 arquivo
-select = ["E", "F", "W"]
-ignore = ["E501", "E402", "E741", "E731", "E702"]
+# E/F/W: erros reais. B/SIM/UP/C4/PIE/RUF: bugbear, simplificações,
+# modernização para py3.12 e pegadinhas comuns (zip sem strict, open sem
+# fechar, declaração de encoding redundante, dict/list desnecessários).
+select = ["E", "F", "W", "B", "SIM", "UP", "C4", "PIE", "RUF"]
+ignore = [
+    "E501",  # linha longa: o projeto usa 120 e aceita exceções em strings
+    "E402",  # imports após sys.path (conftest e app de Streamlit)
+    "E741",  # variáveis de uma letra em fórmulas do motor
+    "E731",  # lambda atribuída (usado em sort/key do motor)
+    "E702",  # ponto e vírgula em blocos curtos de UI
+    # o texto do jogo é pt-BR: acentos, travessões e símbolos tipográficos
+    # são intencionais, não caracteres ambíguos por engano
+    "RUF001", "RUF002", "RUF003",
+]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["E402"]
 
 [tool.coverage.run]
-# Mede o jogo (não os testes nem o editor de DBs, que é quase todo UI).
+# Mede o jogo inteiro — inclusive editor_db.py, que é UI mas tem validação
+# própria. Só ficam de fora os testes, as ferramentas auxiliares e as DBs
+# pessoais do jogador.
 source = ["."]
 omit = ["tests/*", "tools/*", ".venv/*", "minhas_dbs/*"]
 

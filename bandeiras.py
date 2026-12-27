@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Bandeiras como IMAGENS (e não emoji).
 

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Salvar / Carregar: slots locais (pasta `saves/`), auto-save e download do JSON."""
 
 import streamlit as st
@@ -111,7 +110,7 @@ def pagina_save(game):
 
     with tab_novo:
         st.caption("A carreira desta sessão será encerrada (os slots em `saves/` não são afetados).")
-        if st.checkbox("Entendo que começar um jogo novo apaga a carreira atual desta sessão"):
-            if st.button("🗑️ Abandonar carreira e voltar ao início", type="primary"):
-                iniciar_novo_jogo()
-                st.rerun()
+        confirmar = st.checkbox("Entendo que começar um jogo novo apaga a carreira atual desta sessão")
+        if confirmar and st.button("🗑️ Abandonar carreira e voltar ao início", type="primary"):
+            iniciar_novo_jogo()
+            st.rerun()

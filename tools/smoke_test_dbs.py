@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Smoke test das DBs embutidas: valida, cria um jogo, simula a 1ª etapa
 e vira a temporada de cada DB. Uso:  python tools/smoke_test_dbs.py

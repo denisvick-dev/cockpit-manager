@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Padroniza as bandeiras de assets/bandeiras/:
 - baixa a versão maior (flagcdn w160, domínio público)

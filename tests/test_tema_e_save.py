@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Testes do tema/interface estática (ui/tema.py) e do save em JSON."""
 
 import json
@@ -49,7 +48,8 @@ def test_css_respeita_acessibilidade_e_mobile():
 def test_fontes_registradas_no_tema_batem_com_os_arquivos():
     """Toda família declarada no CSS deve estar registrada em .streamlit/config.toml."""
     css_familias = set(re.findall(r'font-family:\s*"([A-Za-z0-9 ]+)"', tema.CSS))
-    config = open(".streamlit/config.toml", encoding="utf-8").read()
+    with open(".streamlit/config.toml", encoding="utf-8") as fh:
+        config = fh.read()
     registradas = set(re.findall(r'family = "([^"]+)"', config))
     faltando = {f for f in css_familias if f not in registradas and f != "Material Symbols Rounded"}
     assert not faltando, f"fontes usadas no CSS mas não registradas: {sorted(faltando)}"
@@ -104,5 +104,5 @@ def test_arquivos_estaticos_continuam_no_lugar():
 
     assert os.path.isfile(corrida.ATALHOS_HTML), "o iframe dos atalhos perderia o arquivo"
     raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    assert corrida.RAIZ_PROJETO == raiz
+    assert raiz == corrida.RAIZ_PROJETO
     assert os.path.isdir(os.path.join(raiz, "static", "fonts"))

@@ -1,8 +1,8 @@
-# -*- coding: utf-8 -*-
 """Corrida: treino, classificação, transmissão ao vivo, rádio e resumo pós-prova."""
 
 import os
 import time
+from contextlib import suppress
 
 import pandas as pd
 import streamlit as st
@@ -301,10 +301,8 @@ def _pit_dismiss():
         if volta and volta not in rec:
             rec.append(volta)
         nome = "seu piloto"
-        try:
+        with suppress(Exception):
             nome = sim.piloto(st.session_state.get("game") or {}, pid)["nome"]
-        except Exception:
-            pass
         stt.setdefault("feed", []).append(
             f"🚪 Janela do box fechada sem troca — **{nome}** segue na pista (volta {volta})."
         )
@@ -327,7 +325,7 @@ def _atalhos_corrida():
     try:
         if os.path.isfile(ATALHOS_HTML):
             st.iframe(ATALHOS_HTML, height=0)
-    except Exception:  # noqa: BLE001 — atalhos são acessório, nunca derrubam a tela
+    except Exception:
         pass
 
 
@@ -426,7 +424,7 @@ def _pit_dialog(game, etapa, molhado, fds, meus, lap, voltas):
     linhas_agora = sim.linhas_replay(stt["rep"], lap, stt["pits"], pneus_man, rit_stt, overcut_stt)
     pos_agora = next((ln["pos"] for ln in linhas_agora if ln["pid"] == pid), None)
     pits_novo = {k: list(v) for k, v in stt["pits"].items()}
-    pits_novo[pid] = sorted(set(pits_novo.get(pid, []) + [volta_pit]))
+    pits_novo[pid] = sorted({*pits_novo.get(pid, []), volta_pit})
     linhas_depois = sim.linhas_replay(stt["rep"], lap, pits_novo, pneus_man, rit_stt, overcut_stt)
     pos_depois = next((ln["pos"] for ln in linhas_depois if ln["pid"] == pid), None)
     if pos_agora and pos_depois:
@@ -496,10 +494,7 @@ def _frag_corrida(game, etapa, molhado, fds, meus):
         stt.pop("pausa_t0", None)
     velocidade = int(stt.get("velocidade") or 1)
     s_por_volta = max(0.2, min(0.55, 24.0 / max(1, voltas)))
-    if stt.get("pulou"):
-        lap = voltas
-    else:
-        lap = min(voltas, int((agora - float(stt["t0"])) / s_por_volta * velocidade))
+    lap = voltas if stt.get("pulou") else min(voltas, int((agora - float(stt["t0"])) / s_por_volta * velocidade))
     lap = max(1, lap)
     # 🟥 bandeira vermelha: a prova para na volta do acidente e só volta na relargada
     red_lap = rep.get("red_lap")
@@ -704,7 +699,7 @@ def _frag_corrida(game, etapa, molhado, fds, meus):
         ):
             stt["pausado"] = not pausado
             st.rerun()
-        for col, opcao in zip(cc[1:], (1, 2, 4)):
+        for col, opcao in zip(cc[1:], (1, 2, 4), strict=True):
             if col.button(
                 f"{opcao}×",
                 key=f"vel_{opcao}",
@@ -960,8 +955,7 @@ def _passo_treino(game, etapa, molhado, fds, bloqueado, pode_avancar):
     st.caption(
         f"🏆 **Pole position:** {pole['nome']} ({fmt_tempo(fds['grid'][0]['tempo'])}) · {len(fds['grid'])} no grid"
     )
-    if pode_avancar:
-        if st.button("➡️ Ir para o Paddock", type="primary", width="stretch", key="ir_corrida"):
+    if pode_avancar and st.button("➡️ Ir para o Paddock", type="primary", width="stretch", key="ir_corrida"):
             fds["treino_ok"] = True
             fds["passo_ui"] = 1
             flash("success", "Grid fechado — acerte os pneus no Paddock e dê a largada!")
@@ -986,7 +980,7 @@ def _passo_paddock(game, etapa, molhado, fds, meus, estrategias, opcoes_pneu, bl
     grid_pos = {g["piloto_id"]: g["pos"] for g in (fds.get("grid") or [])}
     pit_auto, auto_esg = {}, {}
     colsp = st.columns(len(meus))
-    for col, p in zip(colsp, meus):
+    for col, p in zip(colsp, meus, strict=True):
         with col, st.container(border=True):
             st.markdown(
                 bnd.com_bandeira(
@@ -1062,8 +1056,7 @@ def _passo_paddock(game, etapa, molhado, fds, meus, estrategias, opcoes_pneu, bl
         if st.button("🚦 Dar largada!", type="primary", width="stretch", key="dar_largada", disabled=not pode_largar):
             _largar(game, etapa, molhado, fds, meus, estrategias, pit_auto, auto_esg)
         st.caption("✅ Estratégia confirmada — boa sorte, chefe!")
-    if not bloqueado and fds.get("passo_ui") != 0:
-        if st.button("← Revisar treino", key="voltar_treino"):
+    if not bloqueado and fds.get("passo_ui") != 0 and st.button("← Revisar treino", key="voltar_treino"):
             fds["passo_ui"] = 0
             st.rerun()
 
@@ -1196,7 +1189,7 @@ def pagina_corrida(game):
         if fds.get("sprint") is None:
             est_s = {}
             colss = st.columns(len(meus))
-            for col, p in zip(colss, meus):
+            for col, p in zip(colss, meus, strict=True):
                 with col, st.container(border=True):
                     st.markdown(
                         bnd.com_bandeira(p["bandeira"], f"**#{p['numero']} {p['nome']}**"), unsafe_allow_html=True

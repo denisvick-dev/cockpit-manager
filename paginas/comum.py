@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Componentes e helpers compartilhados pelas páginas (títulos, painéis, chips, formatação)."""
 
 import os

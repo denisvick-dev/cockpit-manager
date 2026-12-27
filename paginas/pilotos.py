@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Pilotos & Contratos: mercado, renovações e academia."""
 
 import pandas as pd
@@ -90,7 +89,7 @@ def pagina_pilotos(game):
             f"Vitórias no save: {sel['vitorias']} · Títulos: {sel['titulos']}"
         )
         with st.form("form_contrato"):
-            _vagas = list((game.get("vagas_por_equipe") or {}).get(eqj["id"], ["P1", "P2"])) + ["teste"]
+            _vagas = [*((game.get("vagas_por_equipe") or {}).get(eqj["id"], ["P1", "P2"])), "teste"]
             papel = st.radio("Papel oferecido", _vagas, horizontal=True, format_func=lambda x: ROTULOS_PAPEL.get(x, x))
             esperado = sim.salario_esperado(game, sel, papel)
             salario = st.number_input(

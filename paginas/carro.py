@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Carro & Investimentos: os 6 eixos e o desenvolvimento."""
 
 import math
@@ -37,8 +36,8 @@ def radar_svg(series, tamanho=300):
         return cx + r * math.cos(ang), cy + r * math.sin(ang)
 
     partes = [
-        '<svg viewBox="0 0 %d %d" class="radar" role="img" aria-label="Comparação dos eixos do carro">'
-        % (tamanho, tamanho)
+        f'<svg viewBox="0 0 {tamanho} {tamanho}" class="radar" role="img" '
+        'aria-label="Comparação dos eixos do carro">'
     ]
     # grade (5 anéis) + eixos
     for anel in (20, 40, 60, 80, 100):
@@ -48,7 +47,7 @@ def radar_svg(series, tamanho=300):
         x, y = ponto(i, 100)
         partes.append(f'<line x1="{cx}" y1="{cy}" x2="{x:.1f}" y2="{y:.1f}" class="radar-eixo"/>')
     # séries
-    for nome, cor, valores in series:
+    for _nome, cor, valores in series:
         vals = [valores.get(k, 0) for k, _ in EIXOS_RADAR]
         pts = " ".join(f"{ponto(i, v)[0]:.1f},{ponto(i, v)[1]:.1f}" for i, v in enumerate(vals))
         partes.append(f'<polygon points="{pts}" class="radar-serie" style="stroke:{cor}; fill:{cor}"/>')

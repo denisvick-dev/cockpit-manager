@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Armazenamento das carreiras: slots locais, auto-save, migração e exportação.
 
 - **Slots**: cada carreira é um `.json` em `saves/<usuário>/` (fora do Git). O
@@ -25,11 +24,11 @@ from __future__ import annotations
 import json
 import os
 import re
-import tempfile
 import time
 from contextlib import suppress
 
 import seguranca
+from disco import gravar_atomico, raiz_dados
 
 VERSAO_SAVE = 4
 PASTA_SAVES = "saves"
@@ -42,16 +41,7 @@ _MARCAS_EFEMERAS = ("STREAMLIT_SHARING_MODE", "STREAMLIT_SHARING", "STREAMLIT_CL
 
 
 # ------------------------------------------------------------------ caminhos
-def raiz_dados(criar: bool = False) -> str:
-    """Pasta base dos dados do jogo (saves e DBs pessoais).
-
-    `CM_DATA_DIR` permite apontar para um volume persistente; sem ela, os dados
-    ficam ao lado do código (o padrão de quem roda `streamlit run app.py`).
-    """
-    base = os.environ.get("CM_DATA_DIR") or os.path.dirname(os.path.abspath(__file__))
-    if criar:
-        os.makedirs(base, exist_ok=True)
-    return base
+# `raiz_dados` vem de disco.py (compartilhado com as DBs pessoais).
 
 
 def pasta_saves(criar: bool = True, usuario: str = USUARIO_PADRAO) -> str:
@@ -111,28 +101,6 @@ def aviso_ambiente() -> str | None:
 
 
 # ------------------------------------------------------- escrita atômica/índice
-def _gravar_atomico(caminho: str, conteudo: str) -> None:
-    """Grava `conteudo` em `caminho` sem deixar o arquivo pela metade.
-
-    Escreve num temporário da mesma pasta (mesmo sistema de arquivos, então o
-    `replace` é atômico) e promove no final. Qualquer falha apaga o temporário
-    e preserva o slot anterior.
-    """
-    pasta = os.path.dirname(caminho) or "."
-    os.makedirs(pasta, exist_ok=True)
-    fd, temporario = tempfile.mkstemp(prefix=".tmp_", suffix=".json", dir=pasta)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(conteudo)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(temporario, caminho)
-    except BaseException:
-        with suppress(OSError):
-            os.remove(temporario)
-        raise
-
-
 def _ler_indice(usuario: str = USUARIO_PADRAO) -> dict:
     caminho = caminho_indice(usuario)
     if not os.path.exists(caminho):
@@ -146,10 +114,9 @@ def _ler_indice(usuario: str = USUARIO_PADRAO) -> dict:
 
 
 def _gravar_indice(indice: dict, usuario: str = USUARIO_PADRAO) -> None:
-    try:
-        _gravar_atomico(caminho_indice(usuario), json.dumps(indice, ensure_ascii=False, indent=1))
-    except OSError:
-        pass  # o índice é cache: falhar nele não pode derrubar o jogo
+    # o índice é cache: falhar nele não pode derrubar o jogo
+    with suppress(OSError):
+        gravar_atomico(caminho_indice(usuario), json.dumps(indice, ensure_ascii=False, indent=1))
 
 
 def _metadados(caminho: str, nome: str) -> dict:
@@ -379,7 +346,7 @@ def desserializar(texto) -> tuple[dict, list[str]]:
 def salvar(game: dict, nome: str, usuario: str = USUARIO_PADRAO) -> str:
     """Grava o save num slot e devolve o caminho do arquivo."""
     caminho = caminho_slot(nome, usuario)
-    _gravar_atomico(caminho, serializar(game, identado=True))
+    gravar_atomico(caminho, serializar(game, identado=True))
     indice = _ler_indice(usuario)
     slot = nome_seguro(nome) if nome != NOME_AUTOSAVE else NOME_AUTOSAVE
     indice[slot] = _metadados(caminho, slot)

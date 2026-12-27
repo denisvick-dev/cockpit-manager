@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 🏎️ COCKPIT MANAGER — Edição Streamlit (DB F1 2026)
 

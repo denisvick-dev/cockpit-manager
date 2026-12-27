@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Texto seguro: DBs e saves chegam de outras pessoas.
 

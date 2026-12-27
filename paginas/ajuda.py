@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Como Jogar: manual rápido e atalhos."""
 
 import streamlit as st

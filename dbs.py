@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Sistema de DBs (bases de dados) do Cockpit Manager — Edição Streamlit.
 
@@ -23,6 +22,7 @@ from pathlib import Path
 
 import dados2026 as _f1
 import seguranca
+from disco import gravar_atomico, raiz_dados
 
 PAPEIS_TITULARES = ("P1", "P2", "P3", "P4")
 
@@ -829,7 +829,7 @@ def db_stock_2026():
         _fornecedor("Chevrolet Tracker", 93, 90, 8.5, "O Tracker V8 — a maior torcida do Brasil empurrando junto."),
         _fallback("Carro da organização (compulsório)"),
     ]
-    for m, mid in zip(motores, ["toyota_stock", "mitsubishi_stock", "chevrolet_stock", "fia"]):
+    for m, mid in zip(motores, ["toyota_stock", "mitsubishi_stock", "chevrolet_stock", "fia"], strict=True):
         m["id"] = mid
     calendario = [
         _etapa(
@@ -1157,6 +1157,7 @@ def db_dtm_2026():
             "audi_gt3",
             "fia",
         ],
+        strict=True,
     ):
         m["id"] = mid
     calendario = [
@@ -1459,7 +1460,7 @@ def db_f1_academy_2026():
 #  DB F1 LEGENDS (o time dos sonhos da Fórmula 1)
 # =====================================================================
 def db_f1_legends():
-    leg = dict(auge=(25, 75), contrato=12)  # lendas em auge eterno e fiéis ao time
+    leg = {"auge": (25, 75), "contrato": 12}  # lendas em auge eterno e fiéis ao time
     E = lambda nome, cor, mot, nivel, caixa, prest, inv, titulos, proprio=False, pais="Reino Unido", bf="🇬🇧": _equipe(
         nome, pais, bf, cor, mot, nivel, caixa, prest, inv, titulos=titulos, proprio=proprio, conf=87
     )
@@ -1634,7 +1635,7 @@ def db_f1_legends():
             "Maserati 250F", 90, 84, 10.0, "O monoposto cinza-azulado de 1957 — o dia de Nürburgring de Fangio.", None
         ),
     ]
-    for m, mid in zip(motores, ["ferrari_v12", "mercedes", "cosworth", "climax", "repco", "maserati"]):
+    for m, mid in zip(motores, ["ferrari_v12", "mercedes", "cosworth", "climax", "repco", "maserati"], strict=True):
         m["id"] = mid
     calendario = [
         _etapa("GP da África do Sul", "Kyalami", "África do Sul", "🇿🇦", 78, "8 mar", 0.70, 0.65, 1.8, 0.18),
@@ -1753,7 +1754,7 @@ def db_f1_legends():
 #  DB INDY LEGENDS (lendas da IndyCar: ovais e ruas)
 # =====================================================================
 def db_indy_legends():
-    leg = dict(auge=(25, 75), contrato=12)
+    leg = {"auge": (25, 75), "contrato": 12}
     E = lambda nome, cor, mot, nivel, caixa, prest, inv, titulos: _equipe(
         nome, "Estados Unidos", "🇺🇸", cor, mot, nivel, caixa, prest, inv, titulos=titulos, conf=88
     )
@@ -1884,7 +1885,7 @@ def db_indy_legends():
         ),
         _fornecedor("Oldsmobile Aurora V8", 91, 89, 10.0, "O V8 da era IRL dos anos 2000 — simples, robusto e barato."),
     ]
-    for m, mid in zip(motores, ["chevrolet", "honda", "cosworth_indy", "offenhauser", "oldsmobile"]):
+    for m, mid in zip(motores, ["chevrolet", "honda", "cosworth_indy", "offenhauser", "oldsmobile"], strict=True):
         m["id"] = mid
     calendario = [
         _etapa("GP de Long Beach", "Ruas de Long Beach", "Estados Unidos", "🇺🇸", 85, "12 abr", 0.50, 0.35, 1.7, 0.12),
@@ -2047,7 +2048,7 @@ def _HP(nome, sig, num, pais, bf, idade, eq, papel, sal, ovr, **k):
 
 
 def _hist(meta, equipes, pilotos, motores, calendario, ids_motores, hall=None):
-    for m, mid in zip(motores, ids_motores):
+    for m, mid in zip(motores, ids_motores, strict=True):
         m["id"] = mid
     return {
         "meta": meta,
@@ -3445,7 +3446,7 @@ def validar_e_normalizar(db_dados):
     motores = d.get("motores") or []
     ids = _unicos([slugificar(m.get("id") or m.get("nome", f"motor{i}")) for i, m in enumerate(motores)])
     motores_ok = []
-    for m, mid in zip(motores, ids):
+    for m, mid in zip(motores, ids, strict=True):
         motores_ok.append(
             {
                 "id": mid,
@@ -3469,9 +3470,9 @@ def validar_e_normalizar(db_dados):
     if len(equipes) < 2:
         erros.append("A DB precisa de pelo menos 2 equipes com nome.")
     ids_e = _unicos([slugificar(e.get("id") or e.get("nome")) for e in equipes])
-    mapa_eq_nome = {str(e.get("nome", "")).lower(): eid for e, eid in zip(equipes, ids_e)}
+    mapa_eq_nome = {str(e.get("nome", "")).lower(): eid for e, eid in zip(equipes, ids_e, strict=True)}
     equipes_ok = []
-    for e, eid in zip(equipes, ids_e):
+    for e, eid in zip(equipes, ids_e, strict=True):
         mid = e.get("motor_id") or mapa_motor_nome.get(str(e.get("motor", "")).lower())
         if mid not in ids_motores:
             mid = motores_ok[0]["id"]
@@ -3502,11 +3503,11 @@ def validar_e_normalizar(db_dados):
     if len(pilotos) < 4:
         erros.append("A DB precisa de pelo menos 4 pilotos com nome.")
     ids_p = _unicos([slugificar(p.get("id") or p.get("nome")) for p in pilotos])
-    pilotos_ok, titulares_por_equipe = [], {eid: 0 for eid in ids_equipes}
-    for p, pid in zip(pilotos, ids_p):
+    pilotos_ok, titulares_por_equipe = [], dict.fromkeys(ids_equipes, 0)
+    for p, pid in zip(pilotos, ids_p, strict=True):
         eq_id = p.get("equipe_id") or mapa_eq_nome.get(str(p.get("equipe", "")).lower())
         papel = str(p.get("papel") or "livre")
-        if papel not in PAPEIS_TITULARES + ("teste", "livre"):
+        if papel not in (*PAPEIS_TITULARES, "teste", "livre"):
             papel = "livre"
         if eq_id not in ids_equipes:
             if papel != "livre":
@@ -3583,7 +3584,7 @@ def validar_e_normalizar(db_dados):
         motores_ok.append(_fallback())
     for m in motores_ok:  # próprio_de precisa apontar para equipe existente
         if m.get("proprio_de") not in ids_equipes:
-            m["proprio_de"] = None if m["id"] != "fia" else None
+            m["proprio_de"] = None
 
     hall = d.get("hall_da_fama") or []
     for h in hall:
@@ -3607,14 +3608,20 @@ def validar_e_normalizar(db_dados):
 # =====================================================================
 #  DBs personalizadas salvas em disco (pasta minhas_dbs/)
 # =====================================================================
-PASTA_DBS = Path(__file__).resolve().parent / "minhas_dbs"
+def pasta_dbs(criar: bool = False) -> Path:
+    """Pasta das DBs pessoais (na raiz de dados, como os saves)."""
+    pasta = Path(raiz_dados(criar=criar)) / "minhas_dbs"
+    if criar:
+        pasta.mkdir(parents=True, exist_ok=True)
+    return pasta
 
 
 def carregar_dbs_personalizadas():
     saida, problemas = {}, []
     try:
-        if PASTA_DBS.exists():
-            for arq in sorted(PASTA_DBS.glob("*.json")):
+        pasta = pasta_dbs()
+        if pasta.exists():
+            for arq in sorted(pasta.glob("*.json")):
                 try:
                     dados, erros, _ = validar_e_normalizar(json.loads(arq.read_text(encoding="utf-8")))
                     if dados:
@@ -3631,9 +3638,8 @@ def carregar_dbs_personalizadas():
 def salvar_db_personalizada(db_dados):
     """Salva em minhas_dbs/<id>.json. Retorna (ok, caminho_ou_erro)."""
     try:
-        PASTA_DBS.mkdir(parents=True, exist_ok=True)
-        caminho = PASTA_DBS / f"{slugificar(db_dados['meta'].get('id') or db_dados['meta']['nome'])}.json"
-        caminho.write_text(json.dumps(db_dados, ensure_ascii=False, indent=1), encoding="utf-8")
+        caminho = pasta_dbs(criar=True) / f"{slugificar(db_dados['meta'].get('id') or db_dados['meta']['nome'])}.json"
+        gravar_atomico(str(caminho), json.dumps(db_dados, ensure_ascii=False, indent=1))
         return True, str(caminho)
     except Exception as e:
         return False, str(e)

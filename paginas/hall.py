@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Hall da Fama & Conquistas."""
 
 import pandas as pd

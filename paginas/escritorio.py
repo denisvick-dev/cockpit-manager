@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Escritório: o resumo da equipe, como no CM14."""
 
 import re

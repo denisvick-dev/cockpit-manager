@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Armazenamento: escrita atômica, slots por usuário, índice e sanitização."""
 
 import json

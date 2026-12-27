@@ -4,9 +4,12 @@
 #   Formula1 Display -> títulos, marcas e indicadores de corrida
 #   Manrope          -> interface (botões, campos, abas, sidebar), tabelas ao vivo
 #   Inter            -> leitura (parágrafos, manuais, dataframes)
-# IBM Plex Mono fica nos blocos de código. Orbitron/Roboto seguem registradas
-# apenas como fallback de glifos. Os detalhes por componente estão no <style>
-# do app.py (tokens --cm-font-*).
+# IBM Plex Mono fica nos blocos de código; Titillium Web é o fallback da marca
+# (ver --cm-font-brand em ui/tema.py). Os detalhes por componente e os tokens
+# --cm-font-* vivem no design system em ui/tema.py, não aqui.
+#
+# Só registre aqui o que o CSS de ui/tema.py realmente usa: cada [[theme.fontFaces]]
+# é um arquivo que o navegador baixa no primeiro acesso.
 # ------------------------------------------------------------------
 [theme]
 base = "dark"
@@ -130,16 +133,6 @@ unicodeRange = "U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+03
 family = "Inter"
 url = "app/static/fonts/Inter-latin-variable.woff2"
 weight = "100 900"
-
-[[theme.fontFaces]]
-family = "Roboto"
-url = "app/static/fonts/Roboto-latin-variable.woff2"
-weight = "100 900"
-
-[[theme.fontFaces]]
-family = "Orbitron"
-url = "app/static/fonts/Orbitron-latin-variable.woff2"
-weight = "400 900"
 
 # ---- Manrope (interface, tabelas e telemetria) — OFL, ver Manrope-OFL.txt ----
 [[theme.fontFaces]]

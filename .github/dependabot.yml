@@ -1,0 +1,29 @@
+# Atualização automática das dependências e das actions do CI.
+# Os PRs entram no mesmo pipeline (ruff + pytest + cobertura + smoke das DBs),
+# então uma quebra aparece antes do merge.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      # runtime e dev separados: o jogo instala só requirements.txt
+      runtime:
+        patterns: ["streamlit", "pandas"]
+      dev:
+        patterns: ["pytest", "pytest-cov", "ruff"]
+    commit-message:
+      prefix: "deps"
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci"
