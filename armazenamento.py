@@ -166,6 +166,10 @@ def _padroes() -> dict:
     }
     return {
         "rodada": 0,
+        # RNG: o motor lê com `game[...]`, então um save antigo sem estes campos
+        # quebraria no primeiro sorteio (tests/test_armazenamento.py garante a lista)
+        "semente": 0,
+        "contador_rng": 0,
         "calendario": [],
         "resultados": [],
         "historico_pontos": [],
@@ -217,6 +221,10 @@ _CAMPOS_SAVE = {
     "patrocinadores": ("nome", "descricao", "desc"),
 }
 
+# campos soltos no topo do save (texto livre digitado pelo jogador, que viaja
+# no arquivo compartilhado e é renderizado dentro de HTML no Escritório)
+_CAMPOS_ESCALARES_SAVE = ("gerente",)
+
 
 def _sanitizar_save(dados: dict) -> int:
     """Neutraliza marcações HTML nos textos de um save importado.
@@ -237,6 +245,12 @@ def _sanitizar_save(dados: dict) -> int:
                     if novo != str(item[campo]):
                         ajustados += 1
                     item[campo] = novo
+    for campo in _CAMPOS_ESCALARES_SAVE:
+        if campo in dados and dados[campo] is not None:
+            novo = seguranca.texto_seguro(dados[campo], 60)
+            if novo != str(dados[campo]):
+                ajustados += 1
+            dados[campo] = novo
     meta = dados.get("meta")
     if isinstance(meta, dict):
         for campo in ("nome", "categoria", "descricao", "rotulo_fornecedor", "rotulo_corrida2"):

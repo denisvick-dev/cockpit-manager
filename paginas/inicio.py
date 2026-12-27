@@ -9,7 +9,7 @@ import dbs as dbsmod
 import editor_db
 import simulacao as sim
 
-from .comum import CFG_BANDEIRA, MENUS, cabecalho_inicial, flash
+from .comum import CFG_BANDEIRA, MENUS, cabecalho_inicial, flash, identidade
 
 
 def dbs_disponiveis():
@@ -265,7 +265,7 @@ def tela_inicial():
 
     with tab_load:
         st.subheader("🗂️ Continuar de um slot")
-        slots = armazenamento.listar_saves()
+        slots = armazenamento.listar_saves(identidade())
         if not slots:
             st.caption("Nenhum slot salvo ainda — a tela **Salvar / Carregar** cria o primeiro.")
         else:
@@ -279,7 +279,7 @@ def tela_inicial():
             escolha = st.selectbox("Slot", nomes, key="inicio_slot", format_func=lambda n: rotulos.get(n, n))
             if st.button("📂 Continuar esta carreira", type="primary", key="inicio_carregar"):
                 try:
-                    dados, avisos = armazenamento.carregar(escolha)
+                    dados, avisos = armazenamento.carregar(escolha, identidade())
                     st.session_state.game = dados
                     st.session_state.fds = None
                     st.session_state.menu = MENUS[0]
