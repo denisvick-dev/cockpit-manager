@@ -270,12 +270,48 @@ def _frag_treino(game, etapa, molhado, fds):
         st.rerun()
     restante = dur - minuto
     c1, c2 = st.columns([3.2, 1])
-    c1.progress(minuto / dur, text=f"⏱️ Tempo de treino restante: {restante} min")
+    c1.progress(minuto / dur, text=f"⏱️ {sim.sessao_em(sess, minuto)} · treino restante: {restante} min")
     c2.markdown(f"**Clima:** {_clima_txt(molhado)}")
+    eliminados = sim.eliminados_ate(sess, minuto)
+    if eliminados:
+        st.caption(
+            "🚫 **Eliminados:** " + ", ".join(sim.piloto(game, pid)["nome"] for pid in eliminados)
+        )
     st.markdown(_html_tabela_treino(game, fds["grid"], sess, minuto), unsafe_allow_html=True)
     if st.button("⏭️ Concluir treino agora", key="concluir_treino"):
         sess["t0"] = time.time() - 16.0
         st.rerun()
+
+
+def _painel_sessoes_classificacao(game, grid):
+    """Q1/Q2/Q3 lado a lado: quem passou, quem caiu e de qual posição.
+
+    O grid vem de `simular_classificacao`, que marca em cada linha a última
+    sessão disputada — é o carry-over entre as sessões.
+    """
+    if not grid or "sessoes" not in grid[0]:
+        return
+    sessoes = [g for g in grid if g.get("sessoes")]
+    if not any(s["sessoes"][-1]["sessao"] != "Q1" for s in sessoes):
+        return  # sessão única (grid pequeno): nada de Q1/Q2/Q3 para mostrar
+    grupos = {}
+    for g in sessoes:
+        ultima = g["sessoes"][-1]
+        grupos.setdefault(ultima["sessao"], []).append((g["pos"], ultima["eliminado"]))
+    ordem = [n for n in ("Q1", "Q2", "Q3") if n in grupos]
+    if len(ordem) < 2:
+        return
+    cols = st.columns(len(ordem))
+    for col, nome in zip(cols, ordem, strict=True):
+        linhas = grupos[nome]
+        caiu = [p for p, elim in linhas if elim]
+        passou = [p for p, elim in linhas if not elim]
+        with col:
+            st.markdown(f"**{nome}**")
+            if passou:
+                st.caption(f"✅ Passaram: P{min(passou)}–P{max(passou)}")
+            if caiu:
+                st.caption(f"🚫 Eliminados: P{min(caiu)}–P{max(caiu)}")
 
 
 def _rot_pneu(p):
@@ -1016,6 +1052,7 @@ def _passo_treino(game, etapa, molhado, fds, bloqueado, pode_avancar):
     st.caption(
         f"🏆 **Pole position:** {pole['nome']} ({fmt_tempo(fds['grid'][0]['tempo'])}) · {len(fds['grid'])} no grid"
     )
+    _painel_sessoes_classificacao(game, fds["grid"])
     if pode_avancar and st.button("➡️ Ir para o Paddock", type="primary", width="stretch", key="ir_corrida"):
             fds["treino_ok"] = True
             fds["passo_ui"] = 1
