@@ -311,3 +311,38 @@ def test_nome_digitado_na_tela_inicial_entra_limpo_no_jogo(app):
     assert not app.exception
 
     assert app.session_state["game"]["gerente"] == "img src=x onerror=alert(1) Ana"
+
+
+def test_metadados_do_slot_trazem_posicao_e_pontos(game):
+    """A comparação de carreiras lê posição/pontos/caixa do índice, sem abrir o save inteiro."""
+    from paginas.inicio import _linhas_comparacao, _melhor_carreira
+
+    g = sim.criar_novo_jogo(
+        game["equipes"][0]["id"], semente=31, db_dados=sim._db_legado_f1()
+    )
+    for _ in range(3):
+        sim.simular_etapas(g, quantas=1)
+    armazenamento.salvar(g, "carreira_p1", "ana")
+    g2 = sim.criar_novo_jogo(game["equipes"][4]["id"], semente=32, db_dados=sim._db_legado_f1())
+    armazenamento.salvar(g2, "carreira_p2", "ana")
+
+    slots = armazenamento.listar_saves("ana")
+    assert len(slots) == 2
+    for s in slots:
+        assert s["posicao"] and 1 <= s["posicao"] <= len(g["equipes"])
+        assert s["pontos"] is not None and s["caixa"] is not None
+
+    linhas = _linhas_comparacao(slots)
+    assert len(linhas) == 2
+    assert {"Slot", "Equipe", "Posição", "Pontos", "Caixa", "Títulos"} <= set(linhas[0])
+
+    melhor = _melhor_carreira(slots)
+    assert melhor["nome"] in {s["nome"] for s in slots}
+    assert melhor["posicao"] == min(s["posicao"] for s in slots)
+
+
+def test_comparacao_sem_posicao_nao_escolhe_melhor():
+    from paginas.inicio import _melhor_carreira
+
+    assert _melhor_carreira([{"nome": "a", "posicao": None, "pontos": None}]) is None
+    assert _melhor_carreira([]) is None

@@ -2,15 +2,22 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <title>Atalhos da corrida — Cockpit Manager</title>
+  <title>Atalhos do Cockpit Manager</title>
   <style>html,body{margin:0;padding:0;background:transparent;}</style>
 </head>
 <body>
 <script>
-/* Atalhos de teclado da corrida do Cockpit Manager.
-   Roda dentro do iframe do Streamlit e clica nos botões reais da página:
-     espaço -> pausar/retomar       1 / 2 / 4 -> velocidade da prova
+/* Atalhos de teclado do Cockpit Manager — vale em TODA tela, não só na corrida.
+   Roda dentro do iframe do Streamlit e clica nos elementos reais da página.
+
+   Navegação (Alt + tecla, para não brigar com os atalhos da corrida):
+     Alt+1..9 / Alt+0 -> menu da barra lateral (1º ao 10º item)
+     Alt+S -> Salvar / Carregar        Alt+H -> Como Jogar
+
+   Corrida (só na transmissão, onde os botões existem):
+     espaço -> pausar/retomar          1 / 2 / 4 -> velocidade da prova
      p / o  -> Pit stop do 1º/2º piloto
+
    Tudo em try/catch: se o navegador bloquear o acesso ao documento pai,
    os botões continuam funcionando normalmente. */
 (function () {
@@ -19,10 +26,25 @@
     if (!p || !p.document || p.__cmAtalhos) { return; }
     p.__cmAtalhos = true;
 
+    var MENUS = [
+      'Escritório', 'Corrida', 'Carro & Investimentos', 'Pilotos & Contratos',
+      'Motores', 'Patrocinadores & Finanças', 'Campeonato',
+      'Hall da Fama & Conquistas', 'Salvar / Carregar', 'Como Jogar'
+    ];
+
     var botao = function (txt) {
       var bs = p.document.querySelectorAll('button');
       for (var i = 0; i < bs.length; i++) {
         if ((bs[i].innerText || '').trim().indexOf(txt) >= 0) { return bs[i]; }
+      }
+      return null;
+    };
+    var opcaoMenu = function (txt) {
+      // o menu é um st.radio: cada opção é um label (ou div[role=radio]) com o texto
+      var els = p.document.querySelectorAll('label, [role="radio"], [data-baseweb="radio"]');
+      for (var i = 0; i < els.length; i++) {
+        var t = (els[i].innerText || els[i].textContent || '').trim();
+        if (t.indexOf(txt) >= 0) { return els[i]; }
       }
       return null;
     };
@@ -42,8 +64,18 @@
       var alvo = e.target || {};
       var tag = (alvo.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || alvo.isContentEditable) { return; }
-      if (e.ctrlKey || e.metaKey || e.altKey) { return; }
       var k = (e.key || '').toLowerCase();
+
+      // navegação: Alt + número / letra
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (k >= '1' && k <= '9') { clicar(opcaoMenu(MENUS[parseInt(k, 10) - 1]), e); return; }
+        if (k === '0') { clicar(opcaoMenu(MENUS[9]), e); return; }
+        if (k === 's') { clicar(opcaoMenu('Salvar / Carregar'), e); return; }
+        if (k === 'h') { clicar(opcaoMenu('Como Jogar'), e); return; }
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) { return; }
+
+      // corrida
       if (k === ' ' || k === 'spacebar') {
         clicar(botao('⏸ Pausar') || botao('▶ Retomar'), e);
       } else if (k === '1' || k === '2' || k === '4') {

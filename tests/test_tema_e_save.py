@@ -100,9 +100,9 @@ def test_arquivos_estaticos_continuam_no_lugar():
     """Depois da divisão em paginas/, os caminhos de static/ e assets/ seguem válidos."""
     import os
 
-    from paginas import corrida
+    from paginas import comum
 
-    assert os.path.isfile(corrida.ATALHOS_HTML), "o iframe dos atalhos perderia o arquivo"
+    assert os.path.isfile(comum.ATALHOS_HTML), "o iframe dos atalhos perderia o arquivo"
     raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    assert raiz == corrida.RAIZ_PROJETO
+    assert raiz == comum.RAIZ_PROJETO
     assert os.path.isdir(os.path.join(raiz, "static", "fonts"))

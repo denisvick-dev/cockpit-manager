@@ -131,6 +131,10 @@ def _metadados(caminho: str, nome: str) -> dict:
         "ano": "—",
         "rodada": "—",
         "equipe": "—",
+        "posicao": None,
+        "pontos": None,
+        "caixa": None,
+        "titulos": None,
         "auto": nome == NOME_AUTOSAVE,
         "versao": 1,
     }
@@ -140,10 +144,18 @@ def _metadados(caminho: str, nome: str) -> dict:
         info["ano"] = dados.get("ano", "—")
         info["rodada"] = int(dados.get("rodada", 0)) + 1
         eq_id = dados.get("equipe_jogador")
-        info["equipe"] = next(
-            (e.get("nome", "—") for e in dados.get("equipes", []) if e.get("id") == eq_id), "—"
-        )
+        equipes = dados.get("equipes") or []
+        info["equipe"] = next((e.get("nome", "—") for e in equipes if e.get("id") == eq_id), "—")
         info["versao"] = dados.get("versao", 1)
+        # posição/pontos da equipe do jogador: a mesma ordenação de `tabela_construtores`
+        # (pontos, vitórias, pódios) — calculada aqui para não importar o motor
+        tabela = sorted(equipes, key=lambda e: (-e.get("pontos", 0), -e.get("vitorias", 0), -e.get("podios", 0)))
+        minha = next((e for e in tabela if e.get("id") == eq_id), None)
+        if minha is not None:
+            info["posicao"] = tabela.index(minha) + 1
+            info["pontos"] = minha.get("pontos", 0)
+            info["caixa"] = minha.get("caixa")
+            info["titulos"] = minha.get("titulos_construtores", 0)
     except (OSError, ValueError, TypeError):
         info["equipe"] = "arquivo ilegível"
     return info

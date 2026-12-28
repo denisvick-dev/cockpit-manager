@@ -87,6 +87,19 @@ Comande uma equipe de F1 temporada após temporada, **sem limite de anos** — e
 - **Controle da transmissão**: **⏸ Pausar / ▶ Retomar** congela a prova para pensar e **1× / 2× / 4×**
   acelera a transmissão. Atalhos de teclado: **espaço** pausa/retoma, **1/2/4** mudam a velocidade e
   **P / O** abrem o Pit Stop do 1º e do 2º piloto.
+
+### ⌨️ Atalhos de teclado (valem em qualquer tela)
+| Tecla | O que faz |
+|---|---|
+| **Alt + 1 … 9 / 0** | Abre o menu da barra lateral (1º ao 10º item) |
+| **Alt + S** | Vai direto para *Salvar / Carregar* |
+| **Alt + H** | Abre este manual |
+| **espaço** | Pausa/retoma a transmissão (só na corrida) |
+| **1 / 2 / 4** | Velocidade da prova (só na corrida) |
+| **P / O** | Abre o Pit Stop do 1º / 2º piloto (só na corrida) |
+
+Os atalhos de navegação usam **Alt** de propósito, para não brigarem com o **1/2/4** da transmissão.
+Nada disso é obrigatório: se o navegador bloquear o script, todos os botões continuam funcionando.
 - Em pistas sem ultrapassagem (Mônaco!), **classificação é a corrida**.
 
 ### 💸 Dinheiro (não seja a próxima Caterham)

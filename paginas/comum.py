@@ -103,6 +103,25 @@ def nome_gerente() -> str:
     return seguranca.texto_seguro(str(st.session_state.get("gerente", "") or "").strip(), 60)
 
 
+RAIZ_PROJETO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ATALHOS_HTML = os.path.join(RAIZ_PROJETO, "static", "atalhos.html")
+
+
+def atalhos_globais():
+    """Injeta o script de atalhos de teclado em QUALQUER tela do jogo.
+
+    O script vive em `static/atalhos.html` e clica nos elementos reais da página:
+    Alt+1..0 navega pelo menu, Alt+S vai a Salvar/Carregar, Alt+H abre o manual e,
+    na transmissão, espaço/1/2/4/P/O continuam valendo. Degrada em silêncio: sem
+    o arquivo ou com o iframe bloqueado, nada deixa de funcionar.
+    """
+    try:
+        if os.path.isfile(ATALHOS_HTML):
+            st.iframe(ATALHOS_HTML, height=0)
+    except Exception:
+        pass
+
+
 def _continuar_da_corrida():
     """Pós-corrida → Escritório. Como `on_click` roda ANTES dos widgets da
     próxima execução, dá pra trocar o menu sem WidgetAlreadyInstantiated.

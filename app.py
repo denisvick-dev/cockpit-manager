@@ -17,6 +17,7 @@ from paginas.campeonato import pagina_campeonato
 from paginas.carro import pagina_carro
 from paginas.comum import (
     MENUS,
+    atalhos_globais,
     exibir_confirmacao_novo_jogo,
     identidade,
     ir_para,
@@ -128,6 +129,8 @@ else:
             "[DB F1 2026](http://cockpitmanager.blogspot.com/2026/05/db-f1-2026-v10-by-jonathan-daniel.html)"
         )
 
+    # atalhos de teclado valem em toda tela (menu, corrida, manual)
+    atalhos_globais()
     mostrar_flash()
     pagina = st.session_state.menu
     if pagina == "🏠 Escritório":

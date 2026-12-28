@@ -86,6 +86,50 @@ def _slider_grid(sel_db, key_suffix=""):
     )
 
 
+def _linhas_comparacao(slots):
+    """Linhas da tabela de comparação (pura: dá para testar sem subir o Streamlit)."""
+    return [
+        {
+            "Slot": f"{'(auto) ' if s['auto'] else ''}{s['nome']}",
+            "Equipe": s["equipe"],
+            "Temporada": s["ano"],
+            "Etapa": s["rodada"],
+            "Posição": s["posicao"] if s["posicao"] else "—",
+            "Pontos": s["pontos"] if s["pontos"] is not None else "—",
+            "Caixa": f"US$ {s['caixa']:.0f} mi" if s["caixa"] is not None else "—",
+            "Títulos": s["titulos"] if s["titulos"] is not None else "—",
+        }
+        for s in slots
+    ]
+
+
+def _melhor_carreira(slots):
+    """Slot com a melhor campanha (posição, depois pontos) — ou None se nenhum tem posição."""
+    com_posicao = [s for s in slots if s["posicao"]]
+    if not com_posicao:
+        return None
+    return min(com_posicao, key=lambda s: (s["posicao"], -(s["pontos"] or 0)))
+
+
+def _comparar_carreiras(slots):
+    """Tabela lado a lado dos slots: quem está melhor, em que temporada e com quanto caixa.
+
+    Os números vêm do índice (`_slots.json`), que já guarda posição/pontos/caixa —
+    nada de abrir cada save para comparar.
+    """
+    if len(slots) < 2:
+        st.caption("Salve mais de uma carreira para compará-las lado a lado.")
+        return
+    with st.expander("📊 Comparar carreiras", expanded=True):
+        st.dataframe(pd.DataFrame(_linhas_comparacao(slots)), hide_index=True, width="stretch")
+        melhor = _melhor_carreira(slots)
+        if melhor:
+            st.caption(
+                f"🏆 Melhor campanha: **{melhor['nome']}** — {melhor['equipe']}, "
+                f"P{melhor['posicao']} com {melhor['pontos']} pontos na temporada {melhor['ano']}."
+            )
+
+
 def tela_inicial():
     cabecalho_inicial()
     st.caption(
@@ -333,6 +377,7 @@ def tela_inicial():
                     st.rerun()
                 except Exception as e:
                     st.error(f"Arquivo inválido: {e}")
+            _comparar_carreiras(slots)
         st.divider()
         st.subheader("📥 Enviar um arquivo")
         up = st.file_uploader("Arquivo de save (.json)", type="json", key="load_save")

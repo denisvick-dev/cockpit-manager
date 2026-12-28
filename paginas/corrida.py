@@ -1,6 +1,5 @@
 """Corrida: treino, classificação, transmissão ao vivo, rádio e resumo pós-prova."""
 
-import os
 import time
 from contextlib import suppress
 
@@ -20,10 +19,6 @@ from .comum import (
     painel_fim_temporada,
     rot_corrida2,
 )
-
-# a página vive em paginas/, mas os arquivos estáticos ficam na raiz do projeto
-RAIZ_PROJETO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ATALHOS_HTML = os.path.join(RAIZ_PROJETO, "static", "atalhos.html")
 
 
 def obter_fds(game, etapa):
@@ -314,19 +309,6 @@ def _pit_dismiss():
             f"🚪 Janela fechada sem troca — o piloto segue na pista com o pneu esgotado (volta {volta})."
         )
     stt["pit_aberto"] = None
-
-
-def _atalhos_corrida():
-    """Atalhos de teclado da corrida (espaço pausa, 1/2/4 velocidade, P/O box).
-
-    O script vive em `static/atalhos.html` e clica nos botões da própria página.
-    Degrada em silêncio: sem o arquivo ou com o iframe bloqueado, os botões
-    continuam funcionando normalmente."""
-    try:
-        if os.path.isfile(ATALHOS_HTML):
-            st.iframe(ATALHOS_HTML, height=0)
-    except Exception:
-        pass
 
 
 def _chip_pista(plano, lap):
@@ -1182,7 +1164,6 @@ def _passo_corrida(game, etapa, molhado, fds, meus):
         help="Mostra composto e número de paradas na torre de tempos.",
     )
     c2.caption("📻 Em cada parada a prova pausa e abre o **Pit Stop** — ou chame o box com **Pit stop!**.")
-    _atalhos_corrida()
     _frag_corrida(game, etapa, molhado, fds, meus)
 
 
