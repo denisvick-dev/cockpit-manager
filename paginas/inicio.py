@@ -8,6 +8,7 @@ import bandeiras as bnd
 import dbs as dbsmod
 import editor_db
 import simulacao as sim
+from i18n import rotulo_perfil, t
 
 from .comum import (
     CFG_BANDEIRA,
@@ -76,7 +77,7 @@ def _slider_grid(sel_db, key_suffix=""):
     minimo = 22 if maximo >= 22 else max(4, len(sel_db["equipes"]))
     padrao = max(minimo, min(maximo, natural))
     return st.slider(
-        "👥 Pilotos no grid (titulares)" + (" — começa em 22" if minimo == 22 else ""),
+        t("inicio.qtd_grid") + (" — começa em 22" if minimo == 22 else ""),
         minimo,
         maximo,
         padrao,
@@ -90,14 +91,14 @@ def _linhas_comparacao(slots):
     """Linhas da tabela de comparação (pura: dá para testar sem subir o Streamlit)."""
     return [
         {
-            "Slot": f"{'(auto) ' if s['auto'] else ''}{s['nome']}",
-            "Equipe": s["equipe"],
-            "Temporada": s["ano"],
-            "Etapa": s["rodada"],
-            "Posição": s["posicao"] if s["posicao"] else "—",
-            "Pontos": s["pontos"] if s["pontos"] is not None else "—",
-            "Caixa": f"US$ {s['caixa']:.0f} mi" if s["caixa"] is not None else "—",
-            "Títulos": s["titulos"] if s["titulos"] is not None else "—",
+            t("cmp.slot"): f"{'(auto) ' if s['auto'] else ''}{s['nome']}",
+            t("cmp.equipe"): s["equipe"],
+            t("cmp.temporada"): s["ano"],
+            t("cmp.etapa"): s["rodada"],
+            t("cmp.posicao"): s["posicao"] if s["posicao"] else "—",
+            t("cmp.pontos"): s["pontos"] if s["pontos"] is not None else "—",
+            t("cmp.caixa"): f"US$ {s['caixa']:.0f} mi" if s["caixa"] is not None else "—",
+            t("cmp.titulos"): s["titulos"] if s["titulos"] is not None else "—",
         }
         for s in slots
     ]
@@ -118,9 +119,9 @@ def _comparar_carreiras(slots):
     nada de abrir cada save para comparar.
     """
     if len(slots) < 2:
-        st.caption("Salve mais de uma carreira para compará-las lado a lado.")
+        st.caption(t("cmp.sem_slots"))
         return
-    with st.expander("📊 Comparar carreiras", expanded=True):
+    with st.expander(t("cmp.titulo"), expanded=True):
         st.dataframe(pd.DataFrame(_linhas_comparacao(slots)), hide_index=True, width="stretch")
         melhor = _melhor_carreira(slots)
         if melhor:
@@ -142,7 +143,7 @@ def tela_inicial():
 
     disp = dbs_disponiveis()
     db_chave = st.selectbox(
-        "📚 Base de dados (DB)",
+        t("inicio.db"),
         list(disp.keys()),
         format_func=lambda k: f"{disp[k]['meta'].get('nome', k)} — {disp[k]['meta'].get('categoria', '')}",
     )
@@ -150,7 +151,7 @@ def tela_inicial():
     if sel_db["meta"].get("anos_historicos"):
         _anos = [int(a) for a in sel_db["meta"]["anos_historicos"]]
         ano_hist = st.selectbox(
-            "📅 Temporada histórica",
+            t("inicio.temporada_historica"),
             _anos,
             help="Como no original: escolha o ano — grids, equipes, motores, calendário e "
             "pontuação daquela temporada (décadas de 1950 a 2020).",
@@ -162,15 +163,15 @@ def tela_inicial():
             st.error(f"Temporada inválida: {'; '.join(_erros_h)}")
     meta = sel_db["meta"]
     ci1, ci2, ci3, ci4 = st.columns(4)
-    ci1.metric("Categoria", meta.get("categoria", "—"))
-    ci2.metric("Ano inicial", meta.get("ano", "—"))
-    ci3.metric("Equipes", len(sel_db["equipes"]))
-    ci4.metric("Pilotos no grid / Etapas", f"{dbsmod.grid_natural(sel_db)} / {len(sel_db['calendario'])}")
+    ci1.metric(t("inicio.db_categoria"), meta.get("categoria", "—"))
+    ci2.metric(t("inicio.db_ano"), meta.get("ano", "—"))
+    ci3.metric(t("inicio.db_equipes"), len(sel_db["equipes"]))
+    ci4.metric(t("inicio.db_grid"), f"{dbsmod.grid_natural(sel_db)} / {len(sel_db['calendario'])}")
     if meta.get("descricao"):
         st.info(meta["descricao"])
     tem_cancelavel = any(e.get("cancelavel") for e in sel_db["calendario"])
     st.text_input(
-        "👤 Seu nome (gerente)",
+        t("inicio.seu_nome"),
         value="",
         key="gerente",
         placeholder="ex.: Vick",
@@ -178,7 +179,12 @@ def tela_inicial():
     )
 
     tab_equipe, tab_criar, tab_editor, tab_load = st.tabs(
-        ["🏁 Escolher uma equipe", "🆕 Criar minha equipe", "🛠️ Criar / editar DB", "💾 Carregar save"]
+        [
+        t("inicio.escolher_equipe"),
+        t("inicio.criar_equipe"),
+        t("inicio.criar_db"),
+        t("inicio.carregar"),
+    ]
     )
 
     with tab_equipe:
@@ -189,7 +195,7 @@ def tela_inicial():
             for e in sel_db["equipes"]
         }
         eq_id = st.selectbox(
-            f"Sua equipe para {meta.get('ano', '')}", list(nomes.keys()), format_func=lambda x: nomes[x]
+            t("inicio.sua_equipe", ano=meta.get("ano", "")), list(nomes.keys()), format_func=lambda x: nomes[x]
         )
         eq = next(e for e in sel_db["equipes"] if e["id"] == eq_id)
         mot = next((m for m in sel_db["motores"] if m["id"] == eq["motor_id"]), sel_db["motores"][0])
@@ -236,10 +242,10 @@ def tela_inicial():
         c1, c2, c3 = st.columns(3)
         incluir = True
         if tem_cancelavel:
-            incluir = c1.checkbox("Calendário completo (inclui etapas canceláveis da DB)", value=True)
+            incluir = c1.checkbox(t("inicio.calendario_completo"), value=True)
         imp = (
             c2.slider(
-                "Importância do carro (%)",
+                t("inicio.importancia_carro"),
                 30,
                 90,
                 int(float(meta.get("importancia_carro_sugerida", 0.6)) * 100),
@@ -248,8 +254,8 @@ def tela_inicial():
             )
             / 100.0
         )
-        semente = c3.number_input("semente (aleatoriedade)", 1, 99999, 2026)
-        if st.button("🚥 Iniciar carreira", type="primary", width="stretch"):
+        semente = c3.number_input(t("inicio.semente"), 1, 99999, 2026)
+        if st.button(t("inicio.iniciar_carreira"), type="primary", width="stretch"):
             st.session_state.game = sim.criar_novo_jogo(
                 eq_id, int(semente), incluir, imp, db_dados=sel_db, qtd_pilotos=qtd_grid
             )
@@ -269,9 +275,9 @@ def tela_inicial():
             f"como no modo 'nova equipe' do original. O grid terá o tamanho natural da DB + os seus 2 carros."
         )
         c1, c2 = st.columns(2)
-        nome_custom = c1.text_input("Nome da equipe", "Minha Equipe")
-        pais_custom = c2.text_input("País sede", "Brasil")
-        cor_custom = c1.color_picker("Cor do carro", "#009C3B")
+        nome_custom = c1.text_input(t("inicio.nome_equipe"), "Minha Equipe")
+        pais_custom = c2.text_input(t("inicio.pais_sede"), "Brasil")
+        cor_custom = c1.color_picker(t("inicio.cor_carro"), "#009C3B")
         fornecedores_disp: list[dict] = [m for m in sel_db["motores"] if not m.get("proprio_de") and m["id"] != "fia"]
         mot_custom = c2.selectbox(
             f"{meta.get('rotulo_fornecedor', 'Motor')}",
@@ -280,9 +286,10 @@ def tela_inicial():
         )
         assert mot_custom is not None  # selectbox com lista não vazia sempre escolhe um valor
         perfil = st.radio(
-            "Perfil do projeto",
+            t("inicio.perfil_projeto"),
             ["🥾 Estreante pé-rapado", "💼 Investidor sério", "🏭 Projeto de montadora"],
             horizontal=True,
+            format_func=rotulo_perfil,
         )
         perfil_map = {
             "🥾 Estreante pé-rapado": (70.0, 55, 35),
@@ -309,7 +316,7 @@ def tela_inicial():
             pt = c3.selectbox("Piloto de testes", ids_livres, index=min(2, len(ids_livres) - 1), format_func=fmt_p)
             if len({p1, p2, pt}) < 3:
                 st.error("Escolha três pilotos diferentes.")
-            elif st.button("🚥 Fundar equipe e iniciar", type="primary", width="stretch"):
+            elif st.button(t("inicio.fundar_equipe"), type="primary", width="stretch"):
                 eq_c = {
                     "id": "custom",
                     "nome": nome_custom,
@@ -350,10 +357,10 @@ def tela_inicial():
         editor_db.aba_editor_db(disp)
 
     with tab_load:
-        st.subheader("🗂️ Continuar de um slot")
+        st.subheader(t("inicio.continuar_slot"))
         slots = armazenamento.listar_saves(identidade())
         if not slots:
-            st.caption("Nenhum slot salvo ainda — a tela **Salvar / Carregar** cria o primeiro.")
+            st.caption(t("inicio.sem_slots"))
         else:
             nomes = [s["nome"] for s in slots]
             rotulos = {
@@ -362,8 +369,8 @@ def tela_inicial():
                 ]: f"{'(auto) ' if s['auto'] else ''}{s['nome']} — {s['equipe']}, {s['ano']} · etapa {s['rodada']}"
                 for s in slots
             }
-            escolha = st.selectbox("Slot", nomes, key="inicio_slot", format_func=lambda n: rotulos.get(n, n))
-            if st.button("📂 Continuar esta carreira", type="primary", key="inicio_carregar"):
+            escolha = st.selectbox(t("inicio.slot"), nomes, key="inicio_slot", format_func=lambda n: rotulos.get(n, n))
+            if st.button(t("inicio.continuar_carreira"), type="primary", key="inicio_carregar"):
                 try:
                     dados, avisos = armazenamento.carregar(escolha, identidade())
                     st.session_state.game = dados
@@ -371,17 +378,21 @@ def tela_inicial():
                     st.session_state.menu = MENUS[0]
                     flash(
                         "success",
-                        f"Save carregado: temporada {dados['ano']}, etapa {dados['rodada'] + 1}."
+                        t(
+                        "inicio.save_carregado",
+                        ano=dados["ano"],
+                        etapa=dados["rodada"] + 1,
+                    )
                         + (f" ({avisos[0]})" if avisos else ""),
                     )
                     st.rerun()
                 except Exception as e:
-                    st.error(f"Arquivo inválido: {e}")
+                    st.error(t("inicio.arquivo_invalido", erro=e))
             _comparar_carreiras(slots)
         st.divider()
-        st.subheader("📥 Enviar um arquivo")
-        up = st.file_uploader("Arquivo de save (.json)", type="json", key="load_save")
-        if up and st.button("Carregar save", type="primary"):
+        st.subheader(t("inicio.enviar_arquivo"))
+        up = st.file_uploader(t("inicio.arquivo_save"), type="json", key="load_save")
+        if up and st.button(t("inicio.carregar_save"), type="primary"):
             try:
                 dados, avisos = armazenamento.desserializar(up.read())
                 st.session_state.game = dados
@@ -389,9 +400,13 @@ def tela_inicial():
                 st.session_state.menu = MENUS[0]
                 flash(
                     "success",
-                    f"Save carregado: temporada {dados['ano']}, etapa {dados['rodada'] + 1}."
+                    t(
+                        "inicio.save_carregado",
+                        ano=dados["ano"],
+                        etapa=dados["rodada"] + 1,
+                    )
                     + (f" ({avisos[0]})" if avisos else ""),
                 )
                 st.rerun()
             except Exception as e:
-                st.error(f"Arquivo inválido: {e}")
+                st.error(t("inicio.arquivo_invalido", erro=e))

@@ -196,6 +196,38 @@ atualização de `requirements*.txt` e das actions, que passam pelo mesmo pipeli
   24 etapas (Bahrein e Arábia Saudita podem ser removidas na criação do jogo), Bortoleto 🇧🇷 na Audi,
   Drugovich e Rafael Câmara no mercado de jovens
 
+## 🆕 Nesta rodada (melhorias, robustez e quatro features)
+
+**Correções de bugs**
+- Slots passaram a respeitar a identidade do jogador (antes, a tela inicial listava e carregava saves
+  de qualquer usuário).
+- O nome do gerente (texto livre que viaja dentro do save) é sanitizado em **três camadas** — na
+  entrada, na carga e na renderização — fechando um XSS via save compartilhado.
+- Saves antigos ou editados à mão sem `semente`/`contador_rng` não quebram mais o motor.
+
+**Testes e manutenção**
+- O smoke test das DBs (`tools/smoke_test_dbs.py`) agora roda **sob o pytest** (`tests/test_smoke_dbs.py`):
+  cada DB embutida e cada temporada histórica sobe um jogo, corre a 1ª etapa e vira temporada.
+  Cobertura de `dbs/historicas.py`: **49% → 96%**.
+- As três funções mais complexas foram divididas (`_frag_corrida` 57, `virar_temporada` 43,
+  `validar_e_normalizar` 31 → todas abaixo de 10). Verificado por hash: o JSON normalizado das 15 DBs
+  e o estado do jogo após 2 temporadas são idênticos antes e depois.
+- O catálogo de DBs da tela inicial ficou em cache: **126,7 ms → 4,9 ms** por rerun com 25 DBs pessoais.
+- Valores inválidos numa DB (ano, idade) agora viram **aviso** em vez de fallback silencioso.
+
+**Quatro features novas**
+- **Comparar carreiras**: `_slots.json` guarda posição, pontos, caixa e títulos; a tela inicial mostra a
+  tabela lado a lado e destaca a melhor campanha.
+- **Q1/Q2/Q3 com carry-over**: a classificação roda três sessões (todos → 17 → 12), cada linha sabe em
+  qual sessão parou, e o treino mostra quem passou e quem caiu em cada uma.
+- **Atalhos de teclado em todas as telas**: `Alt+1..0` navega pelo menu, `Alt+S` vai a Salvar/Carregar,
+  `Alt+H` abre o manual; `espaço`/`1`/`2`/`4`/`P`/`O` seguem valendo na transmissão.
+- **Internacionalização (em andamento)**: `i18n.py` com `t(chave)`, fallback para pt-BR e seletor 🌐 na
+  barra lateral. Hoje estão traduzidos **menu, barra lateral e tela inicial** (pt-BR e en). Os valores
+  internos (menu, papéis, pneus) continuam em pt-BR porque são chaves de estado — só o texto exibido
+  passa por `t()`. Para continuar: adicionar as chaves em `TEXTOS["en"]` e trocar as strings das outras
+  telas por `t("pagina.chave")`.
+
 ## 🆕 Novidades desta versão
 
 - **Visual profissional**: nova identidade do jogo (hero com marca CM, barra lateral com cartão da
