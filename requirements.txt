@@ -4,5 +4,5 @@
 #
 # Antes este arquivo era um `pip freeze` completo, com ruff incluído: o deploy
 # instalava ferramenta de lint que o jogo nunca usa.
-streamlit==1.66.1
-pandas==3.1.0
+streamlit==1.69.0
+pandas==3.1.2
