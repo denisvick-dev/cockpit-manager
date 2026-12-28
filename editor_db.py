@@ -220,6 +220,18 @@ def _parse_pontos(texto, padrao):
 
 
 # ----------------------------------------------------------------------
+def _marcar_db_validada(dados):
+    """Guarda a DB validada na sessão e invalida o catálogo da tela inicial.
+
+    `dbs_disponiveis()` fica em cache pela assinatura do disco + este contador: sem
+    incrementar aqui, uma DB validada no editor (que ainda não está em disco) não
+    apareceria na tela inicial até o cache expirar.
+    """
+    ss = st.session_state
+    ss.db_validada = dados
+    ss["db_validada_versao"] = ss.get("db_validada_versao", 0) + 1
+
+
 def aba_editor_db(dbs_disponiveis):
     st.markdown(
         "Monte sua própria base de dados — como os criadores de DB da comunidade do CM14! "
@@ -229,7 +241,7 @@ def aba_editor_db(dbs_disponiveis):
     if "editor_db" not in ss:
         ss.editor_db = copy.deepcopy(dbs_disponiveis["f1_2026"])
         ss.editor_rev = 0
-        ss.db_validada = None
+        _marcar_db_validada(None)
 
     # ---- carregar base / nova / upload
     c1, c2 = st.columns([2, 1])
@@ -243,12 +255,12 @@ def aba_editor_db(dbs_disponiveis):
     if colb[0].button("📥 Carregar base", width="stretch"):
         ss.editor_db = copy.deepcopy(dbs_disponiveis[base_id])
         ss.editor_rev += 1
-        ss.db_validada = None
+        _marcar_db_validada(None)
         st.rerun()
     if colb[1].button("✨ DB em branco", width="stretch"):
         ss.editor_db = dbs.modelo_db_vazia()
         ss.editor_rev += 1
-        ss.db_validada = None
+        _marcar_db_validada(None)
         st.rerun()
     up = st.file_uploader("…ou envie uma DB .json (a sua ou de outro criador)", type="json", key="editor_upload")
     if up is not None and ss.get("_editor_upload_nome") != up.name + str(up.size):
@@ -257,7 +269,7 @@ def aba_editor_db(dbs_disponiveis):
             if dados:
                 ss.editor_db = dados
                 ss.editor_rev += 1
-                ss.db_validada = dados
+                _marcar_db_validada(dados)
                 ss["_editor_upload_nome"] = up.name + str(up.size)
                 st.success("DB carregada e válida! Veja as tabelas abaixo ou jogue direto.")
                 st.rerun()
@@ -367,7 +379,7 @@ def aba_editor_db(dbs_disponiveis):
     if st.button("✅ Validar DB", type="primary", width="stretch"):
         bruta = reconstruir(meta_nova, dfe, dfp, dfc, dfm, ed)
         dados, erros, avisos = dbs.validar_e_normalizar(bruta)
-        ss.db_validada = dados
+        _marcar_db_validada(dados)
         for a in avisos:
             st.warning("⚠️ " + a)
         if dados:

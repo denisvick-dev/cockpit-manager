@@ -12,11 +12,13 @@ import streamlit as st
 import armazenamento
 import bandeiras as bnd
 import simulacao as sim
+from i18n import IDIOMAS, rotulo_menu, t
 from paginas.ajuda import pagina_ajuda
 from paginas.campeonato import pagina_campeonato
 from paginas.carro import pagina_carro
 from paginas.comum import (
     MENUS,
+    atalhos_globais,
     exibir_confirmacao_novo_jogo,
     identidade,
     ir_para,
@@ -101,33 +103,49 @@ else:
                 f'<div class="sn-meta">{prox["circuito"]} · {prox["voltas"]} voltas</div></div></div>',
                 unsafe_allow_html=True,
             )
-            if st.button("🏁 Ir para a corrida", width="stretch", key="side_ir_corrida"):
+            if st.button(t("app.ir_corrida"), width="stretch", key="side_ir_corrida"):
                 ir_para("🏁 Corrida")
-        st.radio("Menu", MENUS, key="menu", label_visibility="collapsed")
+        st.selectbox(
+            t("app.idioma"),
+            list(IDIOMAS),
+            format_func=lambda codigo: IDIOMAS[codigo],
+            key="idioma",
+            label_visibility="collapsed",
+        )
+        st.radio(t("app.menu"), MENUS, key="menu", label_visibility="collapsed", format_func=rotulo_menu)
         st.divider()
-        st.toggle("☀️ Tema claro", key="tema_claro", help="Alterna entre o visual noturno e o claro.")
+        st.toggle(t("app.tema_claro"), key="tema_claro", help="Alterna entre o visual noturno e o claro.")
         auto = armazenamento.auto_save_info(identidade())
         if auto:
-            st.caption(f"💾 Auto-save: etapa {auto['rodada']} · {auto['ano']} · {auto['modificado']}")
+            st.caption(
+                t(
+                    "app.autosave_em_andamento",
+                    rodada=auto["rodada"],
+                    ano=auto["ano"],
+                    modificado=auto["modificado"],
+                )
+            )
         else:
-            st.caption("💾 O auto-save começa ao concluir a primeira etapa.")
+            st.caption(t("app.autosave_comecando"))
         aviso = armazenamento.aviso_ambiente()
         if aviso:
             st.warning(aviso, icon="⚠️")
-        if st.button("🆕 Novo jogo", width="stretch"):
+        if st.button(t("app.novo_jogo"), width="stretch"):
             st.session_state.novo_jogo_pendente = True
         if st.session_state.get("novo_jogo_pendente", False):
             exibir_confirmacao_novo_jogo()
         # o JSON do save é grande (cresce ~200 KB por temporada): serializar na
         # barra lateral custaria em TODA interação. O download fica na tela de
         # Salvar / Carregar, que é onde ele é usado.
-        if st.button("💾 Salvar / Baixar save", width="stretch", key="side_salvar"):
+        if st.button(t("app.salvar_baixar"), width="stretch", key="side_salvar"):
             ir_para("💾 Salvar / Carregar")
         st.caption(
             "Fan remake inspirado no Cockpit Manager '14 (Cartola Games) · "
             "[DB F1 2026](http://cockpitmanager.blogspot.com/2026/05/db-f1-2026-v10-by-jonathan-daniel.html)"
         )
 
+    # atalhos de teclado valem em toda tela (menu, corrida, manual)
+    atalhos_globais()
     mostrar_flash()
     pagina = st.session_state.menu
     if pagina == "🏠 Escritório":

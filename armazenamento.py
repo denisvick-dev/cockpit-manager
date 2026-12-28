@@ -131,6 +131,10 @@ def _metadados(caminho: str, nome: str) -> dict:
         "ano": "—",
         "rodada": "—",
         "equipe": "—",
+        "posicao": None,
+        "pontos": None,
+        "caixa": None,
+        "titulos": None,
         "auto": nome == NOME_AUTOSAVE,
         "versao": 1,
     }
@@ -140,10 +144,18 @@ def _metadados(caminho: str, nome: str) -> dict:
         info["ano"] = dados.get("ano", "—")
         info["rodada"] = int(dados.get("rodada", 0)) + 1
         eq_id = dados.get("equipe_jogador")
-        info["equipe"] = next(
-            (e.get("nome", "—") for e in dados.get("equipes", []) if e.get("id") == eq_id), "—"
-        )
+        equipes = dados.get("equipes") or []
+        info["equipe"] = next((e.get("nome", "—") for e in equipes if e.get("id") == eq_id), "—")
         info["versao"] = dados.get("versao", 1)
+        # posição/pontos da equipe do jogador: a mesma ordenação de `tabela_construtores`
+        # (pontos, vitórias, pódios) — calculada aqui para não importar o motor
+        tabela = sorted(equipes, key=lambda e: (-e.get("pontos", 0), -e.get("vitorias", 0), -e.get("podios", 0)))
+        minha = next((e for e in tabela if e.get("id") == eq_id), None)
+        if minha is not None:
+            info["posicao"] = tabela.index(minha) + 1
+            info["pontos"] = minha.get("pontos", 0)
+            info["caixa"] = minha.get("caixa")
+            info["titulos"] = minha.get("titulos_construtores", 0)
     except (OSError, ValueError, TypeError):
         info["equipe"] = "arquivo ilegível"
     return info
@@ -166,6 +178,10 @@ def _padroes() -> dict:
     }
     return {
         "rodada": 0,
+        # RNG: o motor lê com `game[...]`, então um save antigo sem estes campos
+        # quebraria no primeiro sorteio (tests/test_armazenamento.py garante a lista)
+        "semente": 0,
+        "contador_rng": 0,
         "calendario": [],
         "resultados": [],
         "historico_pontos": [],
@@ -217,6 +233,10 @@ _CAMPOS_SAVE = {
     "patrocinadores": ("nome", "descricao", "desc"),
 }
 
+# campos soltos no topo do save (texto livre digitado pelo jogador, que viaja
+# no arquivo compartilhado e é renderizado dentro de HTML no Escritório)
+_CAMPOS_ESCALARES_SAVE = ("gerente",)
+
 
 def _sanitizar_save(dados: dict) -> int:
     """Neutraliza marcações HTML nos textos de um save importado.
@@ -237,6 +257,12 @@ def _sanitizar_save(dados: dict) -> int:
                     if novo != str(item[campo]):
                         ajustados += 1
                     item[campo] = novo
+    for campo in _CAMPOS_ESCALARES_SAVE:
+        if campo in dados and dados[campo] is not None:
+            novo = seguranca.texto_seguro(dados[campo], 60)
+            if novo != str(dados[campo]):
+                ajustados += 1
+            dados[campo] = novo
     meta = dados.get("meta")
     if isinstance(meta, dict):
         for campo in ("nome", "categoria", "descricao", "rotulo_fornecedor", "rotulo_corrida2"):

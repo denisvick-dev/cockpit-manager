@@ -416,24 +416,71 @@ def previsao_texto(plano):
     return f"{largada}, mas a **pista deve secar por volta de {v}** — cuidado ao apostar no pneu errado."
 
 
-def simular_classificacao(game, etapa, molhado):
+def _volta_classificacao(base, pilotos, rng):
+    """Uma sessão de classificação: desempenho + ruído, do melhor para o pior.
+
+    A compressão (`* 0.72 + 22`) é proposital: na F1 real o grid inteiro cabe em
+    ~2s, e sem ela o resultado fica carimbado pelo nível do carro.
+    """
+    linhas = []
+    for p in pilotos:
+        score = base[p["id"]] * 0.72 + 22 + (p["forma"] - 50) * 0.03 + rng.gauss(0, 1.7)
+        linhas.append({"piloto_id": p["id"], "equipe_id": p["equipe_id"], "score": score})
+    linhas.sort(key=lambda x: -x["score"])
+    return linhas
+
+
+def simular_classificacao(game, etapa, molhado, eliminatórias=True):
+    """Classificação que define o grid de largada.
+
+    Com `eliminatórias` (padrão, como na F1 de verdade) são três sessões com
+    **carry-over**: **Q1** com todos, **Q2** com os 17 primeiros do Q1 e **Q3**
+    com os 12 primeiros do Q2. Cada sessão elimina os piores e quem cai fica com
+    a posição da sessão em que parou: 18º-22º saem do Q1, 13º-17º do Q2 e
+    1º-12º vêm do Q3. Sem eliminatórias (grid pequeno ou DB antiga) é uma
+    sessão única.
+    """
     rng = _rng(game)
     imp = game["importancia_carro"]
-    linhas = []
-    for p in titulares(game):
+    pilotos = titulares(game)
+    base = {}
+    for p in pilotos:
         eq = equipe(game, p["equipe_id"])
-        base = imp * desempenho_carro(game, eq, etapa) + (1 - imp) * _perf_piloto_qualy(p, molhado)
-        # compressão: na F1 real o grid inteiro cabe em ~2s; sem isso o resultado fica carimbado
-        score = base * 0.72 + 22 + (p["forma"] - 50) * 0.03 + rng.gauss(0, 1.7)
-        linhas.append({"piloto_id": p["id"], "equipe_id": eq["id"], "score": score})
-    linhas.sort(key=lambda x: -x["score"])
-    melhor = linhas[0]["score"]
+        base[p["id"]] = imp * desempenho_carro(game, eq, etapa) + (1 - imp) * _perf_piloto_qualy(p, molhado)
+
+    if not eliminatórias or len(pilotos) <= 12:
+        finais = _volta_classificacao(base, pilotos, rng)
+        for l in finais:
+            l["sessoes"] = [{"sessao": "Q1", "eliminado": False}]
+    else:
+        q1 = _volta_classificacao(base, pilotos, rng)
+        q2 = _volta_classificacao(base, [piloto(game, l["piloto_id"]) for l in q1[:17]], rng)
+        q3 = _volta_classificacao(base, [piloto(game, l["piloto_id"]) for l in q2[:12]], rng)
+        # 1º-12º vêm do Q3; 13º-17º do Q2; 18º-22º do Q1 (carry-over entre sessões)
+        finais = q3 + q2[12:] + q1[17:]
+        for l in q3:
+            l["sessoes"] = [
+                {"sessao": "Q1", "eliminado": False},
+                {"sessao": "Q2", "eliminado": False},
+                {"sessao": "Q3", "eliminado": False},
+            ]
+        for l in q2[12:]:
+            l["sessoes"] = [{"sessao": "Q1", "eliminado": False}, {"sessao": "Q2", "eliminado": True}]
+        for l in q1[17:]:
+            l["sessoes"] = [{"sessao": "Q1", "eliminado": True}]
+
+    melhor = max(l["score"] for l in finais)
     tempo_base = 65 + etapa["voltas"] * 0.35
-    for i, l in enumerate(linhas):
+    # o tempo exibido segue a posição final: com eliminatórias cada sessão fica
+    # atrás da anterior (o grid é por ordem de classificação, não por tempo absoluto)
+    anterior = float("-inf")
+    for i, l in enumerate(finais):
         l["pos"] = i + 1
-        l["gap"] = round((melhor - l["score"]) * 0.14, 3)
+        bruto = round((melhor - l["score"]) * 0.14, 3)
+        l["gap"] = max(bruto, round(anterior + 0.001, 3))
+        anterior = l["gap"]
         l["tempo"] = tempo_base + l["gap"]
-    return linhas
+    return finais
 
 
 # -------------------------------------------------------------- estratégias
@@ -471,7 +518,53 @@ def sessao_treino(game, etapa, molhado, grid):
             "d0": round(rng.uniform(1.2, 4.5), 3),
             "d1": round(rng.uniform(0.12, 0.85), 3),
         }
-    return {"duracao": 60, "t0": None, "grid": grid, "pilotos": pilotos}
+    return {"duracao": 60, "t0": None, "grid": grid, "pilotos": pilotos, "sessoes": _sessoes_classificacao(grid)}
+
+
+def _sessoes_classificacao(grid):
+    """Q1/Q2/Q3 com os eliminados de cada uma — para a tela do treino.
+
+    `grid` vem de `simular_classificacao`, que marca em cada linha a última
+    sessão disputada. Retorna `[{"nome": "Q1", "fim": 24, "eliminados": [...]}]`,
+    com o fim em minutos de uma sessão de 60 min (proporção real 18/15/12).
+    """
+    if not grid or "sessoes" not in grid[0]:
+        return [{"nome": "Treino", "fim": 60, "eliminados": []}]
+    # ordem cronológica (o grid vem ordenado pelo resultado, não pela sessão)
+    ordem = ["Q1", "Q2", "Q3", "Treino"]
+    presentes = {g["sessoes"][-1]["sessao"] for g in grid if g.get("sessoes")}
+    nomes = [n for n in ordem if n in presentes] or ["Q1"]
+    pesos = {"Q1": 18, "Q2": 15, "Q3": 12, "Treino": 60}
+    total = sum(pesos.get(n, 1) for n in nomes) or 1
+    acumulado = 0
+    saida = []
+    for n in nomes:
+        acumulado += pesos.get(n, 1)
+        eliminados = [
+            g["piloto_id"]
+            for g in grid
+            if g.get("sessoes") and g["sessoes"][-1]["sessao"] == n and g["sessoes"][-1]["eliminado"]
+        ]
+        saida.append({"nome": n, "fim": round(60 * acumulado / total), "eliminados": eliminados})
+    return saida
+
+
+def sessao_em(sessao, minuto):
+    """Nome da sessão de classificação em curso no minuto X (Q1/Q2/Q3)."""
+    for s in (sessao or {}).get("sessoes") or []:
+        if minuto < s["fim"]:
+            return s["nome"]
+    return ((sessao or {}).get("sessoes") or [{"nome": "Q3"}])[-1]["nome"]
+
+
+def eliminados_ate(sessao, minuto):
+    """Pilotos já eliminados até o minuto X (para o rádio do treino)."""
+    return [
+        pid
+        for s in (sessao or {}).get("sessoes") or []
+        if s["fim"] <= minuto
+        for pid in s["eliminados"]
+    ]
 
 
 def melhor_tempo_treino(sessao, pid, minuto):
@@ -1011,10 +1104,11 @@ def simular_corrida(game, etapa, grid, estrategias_jogador, molhado, sprint=Fals
             f"{clima['virada_volta']} — quem tinha o composto certo para a segunda metade "
             f"{'subiu no pelotão' if virou_para_chuva else 'ganhou a prova de estratégia'}."
         )
-    for l in abandonaram[:4]:
-        eventos.append(
-            f"💥 {piloto(game, l['piloto_id'])['nome']} abandonou: {l['motivo'].lower()} na volta {l['volta_dnf']}."
-        )
+    eventos.extend(
+        f"💥 {piloto(game, l['piloto_id'])['nome']} abandonou: "
+        f"{l['motivo'].lower()} na volta {l['volta_dnf']}."
+        for l in abandonaram[:4]
+    )
     if terminaram:
         v = piloto(game, terminaram[0]["piloto_id"])
         ganho = terminaram[0]["grid"] - 1
@@ -1603,38 +1697,8 @@ def _gerar_jovem(game, rng):
     return p
 
 
-def virar_temporada(game):
-    """Fecha a temporada: prêmios, títulos, mercado, evolução, carros novos."""
-    rng = _rng(game)
-    eqj = equipe(game, game["equipe_jogador"])
-    tab_p, tab_c = tabela_pilotos(game), tabela_construtores(game)
-    campeao = tab_p[0] if tab_p else None
-    if campeao:
-        campeao["titulos"] += 1
-    campea_constr = tab_c[0] if tab_c else None
-    if campea_constr:
-        campea_constr["titulos_construtores"] = campea_constr.get("titulos_construtores", 0) + 1
-
-    game["historico_temporadas"].append(
-        {
-            "ano": game["ano"],
-            "campeao_pilotos": campeao["nome"] if campeao else "-",
-            "equipe_campea": campea_constr["nome"] if campea_constr else "-",
-            "sua_posicao": posicao_equipe(game, eqj["id"]),
-            "seus_pontos": eqj["pontos"],
-        }
-    )
-    game["temporadas_completas"] += 1
-
-    if campeao and campeao["equipe_id"] == eqj["id"]:
-        _desbloquear(game, "campeao_pilotos")
-    if campea_constr and campea_constr["id"] == eqj["id"]:
-        _desbloquear(game, "campeao_construtores")
-    if campeao and campea_constr and campeao["equipe_id"] == eqj["id"] and campea_constr["id"] == eqj["id"]:
-        _desbloquear(game, "dobradinha")
-    if eqj.get("usou_motor_fia") and posicao_equipe(game, eqj["id"]) <= 3:
-        _desbloquear(game, "sobrevivente")
-
+def _premiar_construtores(eqj, game, tab_c):
+    """Premiação de construtores: o jogador recebe em dinheiro, a IA gasta parte no caminho."""
     # premiação de construtores
     for i, e in enumerate(tab_c):
         premio = db.PREMIACAO_CONSTRUTORES[i] if i < len(db.PREMIACAO_CONSTRUTORES) else max(18, 42 - (i - 11) * 3)
@@ -1643,6 +1707,38 @@ def virar_temporada(game):
         else:
             e["caixa"] += premio * 0.55  # IA já gastou parte no caminho
 
+
+
+def _aposentar(game, eqj, p):
+    """Aposenta o piloto: notícia, vaga liberada e Hall da Fama se o currículo pedir."""
+    p["aposentado"] = True
+    p["papel"] = "aposentado"
+    if p["equipe_id"]:
+        noticia(
+            game,
+            f"👋 **{p['nome']}** anuncia aposentadoria aos {p['idade']} anos "
+            f"({p['titulos']} título(s), {p['vitorias']} vitória(s) neste save).",
+        )
+    p["equipe_id"] = None
+    if p["titulos"] >= db.HOF_MIN_TITULOS or p["vitorias"] >= db.HOF_MIN_VITORIAS:
+        game["hall_da_fama"].append(
+            {
+                "nome": p["nome"],
+                "pais": p["pais"],
+                "bandeira": p["bandeira"],
+                "titulos": p["titulos"],
+                "vitorias": p["vitorias"],
+                "anos": f"até {game['ano']}",
+                "induzido_no_save": True,
+            }
+        )
+        noticia(game, f"🌟 **{p['nome']}** foi induzido ao Hall da Fama!")
+        if eqj["id"] in p.get("equipes_historico", []):
+            _desbloquear(game, "hall_da_fama")
+
+
+def _evoluir_pilotos(eqj, game, rng):
+    """Evolução, idade, aposentadoria e contratos vencidos de cada piloto."""
     # ------------------------------ pilotos: evolução/aposentadoria/contratos
     for p in list(game["pilotos"]):
         if p["aposentado"]:
@@ -1657,34 +1753,15 @@ def virar_temporada(game):
             if p["idade"] >= 50:
                 chance_aposentar += 0.25
         if rng.random() < chance_aposentar:
-            p["aposentado"] = True
-            p["papel"] = "aposentado"
-            if p["equipe_id"]:
-                noticia(
-                    game,
-                    f"👋 **{p['nome']}** anuncia aposentadoria aos {p['idade']} anos "
-                    f"({p['titulos']} título(s), {p['vitorias']} vitória(s) neste save).",
-                )
-            p["equipe_id"] = None
-            if p["titulos"] >= db.HOF_MIN_TITULOS or p["vitorias"] >= db.HOF_MIN_VITORIAS:
-                game["hall_da_fama"].append(
-                    {
-                        "nome": p["nome"],
-                        "pais": p["pais"],
-                        "bandeira": p["bandeira"],
-                        "titulos": p["titulos"],
-                        "vitorias": p["vitorias"],
-                        "anos": f"até {game['ano']}",
-                        "induzido_no_save": True,
-                    }
-                )
-                noticia(game, f"🌟 **{p['nome']}** foi induzido ao Hall da Fama!")
-                if eqj["id"] in p.get("equipes_historico", []):
-                    _desbloquear(game, "hall_da_fama")
+            _aposentar(game, eqj, p)
         elif p["contrato_anos"] == 0 and p["papel"] != "livre":
             p["equipe_id"] = None
             p["papel"] = "livre"
 
+
+
+def _aplicar_contratos_do_jogador(eqj, game):
+    """Os acertos que o jogador fechou durante o ano passam a valer agora."""
     # contratos que o jogador fechou valem a partir de agora
     for pid, c in game["contratos_proxima"].items():
         p = piloto(game, pid)
@@ -1701,6 +1778,13 @@ def virar_temporada(game):
             )
     game["contratos_proxima"] = {}
 
+
+
+def _mercado_da_ia(eqj, game, rng):
+    """Mercado da IA: preenche vagas titulares e de teste, promove reservas e cria jovens.
+
+    A equipe do jogador fica por último — quem não negociou no ano pega o que sobrou.
+    """
     # mercado da IA: preencher vagas, promover reservas, caçar jovens
     livres = sorted(
         [p for p in game["pilotos"] if p["papel"] == "livre" and not p["aposentado"]],
@@ -1745,6 +1829,10 @@ def virar_temporada(game):
         _gerar_jovem(game, rng)
     noticia(game, f"🌱 {n_jovens} jovens das categorias de base entraram no mercado de pilotos.")
 
+
+
+def _cobrar_motores(eqj, game, rng):
+    """Cobra o motor de todas as equipes (quem não paga recebe o FIA) e evolui os fornecedores."""
     # ------------------------------ motores e patrocinador do jogador
     if game["motor_proxima"] and not eqj.get("motor_proprio"):
         novo = motor(game, game["motor_proxima"])
@@ -1780,6 +1868,10 @@ def virar_temporada(game):
             mot["potencia"] = int(max(70, min(99, mot["potencia"] + rng.randint(-1, 2))))
             mot["confiabilidade"] = int(max(75, min(97, mot["confiabilidade"] + rng.randint(-1, 2))))
 
+
+
+def _carros_do_ano(game, tab_c, rng):
+    """Carros do ano seguinte: nível, confiabilidade e prestígio por equipe (regra nova a cada 5 anos)."""
     # ------------------------------ carros do ano seguinte
     mudanca_reg = (game["ano"] + 1) % 5 == 1 and game["ano"] >= 2026  # 2031, 2036...
     if mudanca_reg:
@@ -1799,6 +1891,46 @@ def virar_temporada(game):
         p["pontos"] = 0
         p["forma"] = 50
 
+
+
+def virar_temporada(game):
+    """Fecha a temporada: prêmios, títulos, mercado, evolução, carros novos."""
+    rng = _rng(game)
+    eqj = equipe(game, game["equipe_jogador"])
+    tab_p, tab_c = tabela_pilotos(game), tabela_construtores(game)
+    campeao = tab_p[0] if tab_p else None
+    if campeao:
+        campeao["titulos"] += 1
+    campea_constr = tab_c[0] if tab_c else None
+    if campea_constr:
+        campea_constr["titulos_construtores"] = campea_constr.get("titulos_construtores", 0) + 1
+
+    game["historico_temporadas"].append(
+        {
+            "ano": game["ano"],
+            "campeao_pilotos": campeao["nome"] if campeao else "-",
+            "equipe_campea": campea_constr["nome"] if campea_constr else "-",
+            "sua_posicao": posicao_equipe(game, eqj["id"]),
+            "seus_pontos": eqj["pontos"],
+        }
+    )
+    game["temporadas_completas"] += 1
+
+    if campeao and campeao["equipe_id"] == eqj["id"]:
+        _desbloquear(game, "campeao_pilotos")
+    if campea_constr and campea_constr["id"] == eqj["id"]:
+        _desbloquear(game, "campeao_construtores")
+    if campeao and campea_constr and campeao["equipe_id"] == eqj["id"] and campea_constr["id"] == eqj["id"]:
+        _desbloquear(game, "dobradinha")
+    if eqj.get("usou_motor_fia") and posicao_equipe(game, eqj["id"]) <= 3:
+        _desbloquear(game, "sobrevivente")
+
+    _premiar_construtores(eqj, game, tab_c)
+    _evoluir_pilotos(eqj, game, rng)
+    _aplicar_contratos_do_jogador(eqj, game)
+    _mercado_da_ia(eqj, game, rng)
+    _cobrar_motores(eqj, game, rng)
+    _carros_do_ano(game, tab_c, rng)
     game["calendario"] = [
         dict(e)
         for e in (game.get("calendario_base") or game["calendario"])

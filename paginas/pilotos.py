@@ -169,24 +169,23 @@ def pagina_pilotos(game):
                 st.rerun()
 
     with tab3:
-        linhas = []
-        for p in sorted(ativos, key=lambda x: -x["pontos"]):
-            linhas.append(
-                {
-                    "Bandeira": bnd.url_bandeira(p["bandeira"]),
-                    "Piloto": p["nome"],
-                    "Idade": p["idade"],
-                    "Equipe": sim.equipe(game, p["equipe_id"])["nome"] if p["equipe_id"] else "— LIVRE —",
-                    "Papel": p["papel"],
-                    "Overall": sim.overall(p),
-                    "Potencial": p["potencial"],
-                    "Pontos": p["pontos"],
-                    "Vitórias*": p["vitorias"],
-                    "Pódios*": p["podios"],
-                    "Títulos*": p["titulos"],
-                    "Salário": p["salario_corrida"],
-                }
-            )
+        linhas = [
+            {
+                "Bandeira": bnd.url_bandeira(p["bandeira"]),
+                "Piloto": p["nome"],
+                "Idade": p["idade"],
+                "Equipe": sim.equipe(game, p["equipe_id"])["nome"] if p["equipe_id"] else "— LIVRE —",
+                "Papel": p["papel"],
+                "Overall": sim.overall(p),
+                "Potencial": p["potencial"],
+                "Pontos": p["pontos"],
+                "Vitórias*": p["vitorias"],
+                "Pódios*": p["podios"],
+                "Títulos*": p["titulos"],
+                "Salário": p["salario_corrida"],
+            }
+            for p in sorted(ativos, key=lambda x: -x["pontos"])
+        ]
         st.dataframe(pd.DataFrame(linhas), hide_index=True, width="stretch", column_config=CFG_BANDEIRA)
         botao_csv(
             pd.DataFrame(linhas).drop(columns=["Bandeira"], errors="ignore"),

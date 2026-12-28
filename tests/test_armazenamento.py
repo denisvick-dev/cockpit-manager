@@ -211,3 +211,138 @@ def test_historico_carreira_exporta_todas_as_temporadas(game):
 
     bruto = armazenamento.csv_bytes(pd.DataFrame(linhas))
     assert bruto.startswith(b"\xef\xbb\xbf") and b";" in bruto
+
+
+# ------------------------------------------------- bugs encontrados na revisão
+def test_gerente_de_save_compartilhado_e_sanitizado(game):
+    """`gerente` é texto livre que viaja no save e vai para HTML no Escritório."""
+    import json
+
+    jogo = json.loads(armazenamento.serializar(game))
+    jogo["gerente"] = "<img src=x onerror=alert(document.cookie)>"
+
+    migrado, avisos = armazenamento.migrar_save(jogo)
+
+    assert "<" not in migrado["gerente"]
+    assert migrado["gerente"] == "img src=x onerror=alert(document.cookie)"
+    assert any("segurança" in a for a in avisos)
+
+
+def test_save_antigo_sem_semente_nao_quebra_o_motor(game):
+    """Save de versão anterior sem semente/contador_rng derrubava no 1º sorteio."""
+    import json
+
+    jogo = json.loads(armazenamento.serializar(game))
+    for chave in ("semente", "contador_rng"):
+        jogo.pop(chave, None)
+
+    migrado, _ = armazenamento.migrar_save(jogo)
+
+    assert migrado["contador_rng"] == 0
+    rng = sim._rng(migrado)  # antes: KeyError: 'contador_rng'
+    assert rng.random() >= 0
+
+
+def test_schema_minimo_garante_tudo_que_o_motor_le(game):
+    """Todo `game["x"]` do motor tem de existir num save migrado de versão antiga.
+
+    Guarda a classe do bug do `contador_rng`: a migração preenche `_padroes()`, e
+    um campo lido com colchetes que não está nem lá nem no jogo novo derruba a
+    carreira no meio da temporada.
+    """
+    import ast
+    import os
+
+    sim.simular_etapas(game, quantas=1)  # materializa os campos criados preguiçosamente
+    raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(raiz, "simulacao.py"), encoding="utf-8") as fh:
+        arvore = ast.parse(fh.read())
+
+    lidas = set()
+    for no in ast.walk(arvore):
+        if not (isinstance(no, ast.Subscript) and isinstance(no.value, ast.Name)):
+            continue
+        if no.value.id != "game" or not isinstance(no.slice, ast.Constant):
+            continue
+        if isinstance(no.slice.value, str):
+            lidas.add(no.slice.value)
+
+    assert lidas, "nenhum game[...] encontrado no motor — o teste perdeu a graça"
+    garantidas = set(game) | set(armazenamento._padroes())
+    assert lidas <= garantidas, f"sem garantia na migração: {sorted(lidas - garantidas)}"
+
+
+def test_slot_salvo_aparece_na_tela_inicial(app_com_jogo, tmp_path, monkeypatch):
+    """Tela de Salvar e tela inicial têm de olhar a MESMA pasta de slots."""
+    from paginas import inicio as pagina_inicio
+    from paginas import save as pagina_save
+
+    monkeypatch.setattr(armazenamento, "PASTA_SAVES", str(tmp_path))
+    # identidade diferente do padrão ("local"): se alguma tela esquecer
+    # identidade(), ela olha saves/local/ e o slot some
+    for modulo in (pagina_inicio, pagina_save):
+        monkeypatch.setattr(modulo, "identidade", lambda: "ana")
+
+    app = app_com_jogo
+    app.session_state["menu"] = "💾 Salvar / Carregar"
+    app.run()
+    app.text_input(key="slot_nome").set_value("carreira_ana").run()
+    app.button(key="slot_salvar").click().run()
+    assert not app.exception
+    assert (tmp_path / "ana" / "carreira_ana.json").exists()
+
+    app.session_state["game"] = None
+    app.run()
+    assert not app.exception
+    # AppTest expõe os rótulos (já passados pelo format_func), não os valores
+    opcoes = app.selectbox(key="inicio_slot").options
+    assert len(opcoes) == 1 and "carreira_ana" in opcoes[0]
+
+
+def test_nome_digitado_na_tela_inicial_entra_limpo_no_jogo(app):
+    """O nome do gerente é HTML de verdade na tela: entra limpo no jogo, não escapa do escape.
+
+    Fecha a porta na entrada (a sanitização na carga cobre saves vindos de fora).
+    """
+    app.text_input[0].set_value("<img src=x onerror=alert(1)> Ana").run()
+    assert not app.exception
+
+    app.button[[b.label for b in app.button].index("🚥 Iniciar carreira")].click().run()
+    assert not app.exception
+
+    assert app.session_state["game"]["gerente"] == "img src=x onerror=alert(1) Ana"
+
+
+def test_metadados_do_slot_trazem_posicao_e_pontos(game):
+    """A comparação de carreiras lê posição/pontos/caixa do índice, sem abrir o save inteiro."""
+    from paginas.inicio import _linhas_comparacao, _melhor_carreira
+
+    g = sim.criar_novo_jogo(
+        game["equipes"][0]["id"], semente=31, db_dados=sim._db_legado_f1()
+    )
+    for _ in range(3):
+        sim.simular_etapas(g, quantas=1)
+    armazenamento.salvar(g, "carreira_p1", "ana")
+    g2 = sim.criar_novo_jogo(game["equipes"][4]["id"], semente=32, db_dados=sim._db_legado_f1())
+    armazenamento.salvar(g2, "carreira_p2", "ana")
+
+    slots = armazenamento.listar_saves("ana")
+    assert len(slots) == 2
+    for s in slots:
+        assert s["posicao"] and 1 <= s["posicao"] <= len(g["equipes"])
+        assert s["pontos"] is not None and s["caixa"] is not None
+
+    linhas = _linhas_comparacao(slots)
+    assert len(linhas) == 2
+    assert {"Slot", "Equipe", "Posição", "Pontos", "Caixa", "Títulos"} <= set(linhas[0])
+
+    melhor = _melhor_carreira(slots)
+    assert melhor["nome"] in {s["nome"] for s in slots}
+    assert melhor["posicao"] == min(s["posicao"] for s in slots)
+
+
+def test_comparacao_sem_posicao_nao_escolhe_melhor():
+    from paginas.inicio import _melhor_carreira
+
+    assert _melhor_carreira([{"nome": "a", "posicao": None, "pontos": None}]) is None
+    assert _melhor_carreira([]) is None

@@ -119,3 +119,53 @@ def test_titulares_batem_com_as_vagas(game):
 def test_paradas_ideais(desgaste, ultrap, esperado):
     etapa = {"desgaste": desgaste, "ultrap": ultrap}
     assert sim.paradas_ideais(etapa) == esperado
+
+
+def test_classificacao_em_tres_sessoes_com_carry_over(game, etapa):
+    """Q1 com todos, Q2 com os 17 primeiros, Q3 com os 12 primeiros."""
+    grid = sim.simular_classificacao(game, etapa, molhado=False)
+    assert len(grid) == len(sim.titulares(game))
+
+    por_sessao = {}
+    for g in grid:
+        ultima = g["sessoes"][-1]
+        por_sessao.setdefault(ultima["sessao"], []).append((g["pos"], ultima["eliminado"]))
+
+    assert {g["pos"] for g in grid} == set(range(1, len(grid) + 1))
+    # 1º-12º vêm do Q3; 13º-17º do Q2 (eliminados); 18º-22º do Q1 (eliminados)
+    assert sorted(p for p, _ in por_sessao["Q3"]) == list(range(1, 13))
+    assert sorted(p for p, _ in por_sessao["Q2"]) == list(range(13, 18))
+    assert sorted(p for p, _ in por_sessao["Q1"]) == list(range(18, len(grid) + 1))
+    assert all(elim for _, elim in por_sessao["Q1"])
+    assert all(elim for _, elim in por_sessao["Q2"])
+    assert not any(elim for _, elim in por_sessao["Q3"])
+
+
+def test_classificacao_sem_eliminatórias_e_uma_sessao_so(game, etapa):
+    grid = sim.simular_classificacao(game, etapa, molhado=False, eliminatórias=False)
+    assert all(len(g["sessoes"]) == 1 and g["sessoes"][0]["sessao"] == "Q1" for g in grid)
+    assert not any(g["sessoes"][0]["eliminado"] for g in grid)
+
+
+def test_sessoes_do_treino_em_ordem_cronologica(game, etapa):
+    grid = sim.simular_classificacao(game, etapa, molhado=False)
+    sessao = sim.sessao_treino(game, etapa, False, grid)
+
+    nomes = [s["nome"] for s in sessao["sessoes"]]
+    assert nomes == ["Q1", "Q2", "Q3"]
+    fins = [s["fim"] for s in sessao["sessoes"]]
+    assert fins == sorted(fins) and fins[-1] == 60
+    # Q1 elimina 5, Q2 elimina 5, Q3 não elimina ninguém
+    assert [len(s["eliminados"]) for s in sessao["sessoes"]] == [5, 5, 0]
+    assert sim.sessao_em(sessao, 10) == "Q1"
+    assert sim.sessao_em(sessao, 30) == "Q2"
+    assert sim.sessao_em(sessao, 55) == "Q3"
+    assert len(sim.eliminados_ate(sessao, 30)) == 5
+    assert len(sim.eliminados_ate(sessao, 55)) == 10
+
+
+def test_grid_pequeno_nao_tem_eliminatórias(game, etapa):
+    """Com 12 pilotos ou menos não há o que eliminar: sessão única."""
+    game["pilotos"] = [p for p in game["pilotos"] if p["papel"] in ("P1", "P2")][:12]
+    grid = sim.simular_classificacao(game, etapa, molhado=False)
+    assert all(g["sessoes"][-1]["sessao"] == "Q1" for g in grid)

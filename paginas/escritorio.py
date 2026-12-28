@@ -6,6 +6,7 @@ import streamlit as st
 
 import armazenamento
 import bandeiras as bnd
+import seguranca
 import simulacao as sim
 
 from .comum import (
@@ -49,7 +50,9 @@ def pagina_escritorio(game):
     eqj = sim.equipe(game, game["equipe_jogador"])
     fim = game["rodada"] >= len(game["calendario"])
     mot = sim.motor(game, eqj["motor_id"])
-    gerente = str(game.get("gerente", "") or "").strip()
+    # texto livre que viaja no save e é renderizado dentro de HTML: escapa
+    # mesmo já tendo passado pela sanitização da migração (defesa em profundidade)
+    gerente = seguranca.esc(str(game.get("gerente", "") or "").strip())
     etapa_n = min(game["rodada"] + 1, len(game["calendario"]))
     quem = f"{gerente} " if gerente else ""
     pos_eq = sim.posicao_equipe(game, eqj["id"])

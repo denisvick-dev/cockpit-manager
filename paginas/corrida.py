@@ -1,6 +1,5 @@
 """Corrida: treino, classificação, transmissão ao vivo, rádio e resumo pós-prova."""
 
-import os
 import time
 from contextlib import suppress
 
@@ -20,10 +19,6 @@ from .comum import (
     painel_fim_temporada,
     rot_corrida2,
 )
-
-# a página vive em paginas/, mas os arquivos estáticos ficam na raiz do projeto
-RAIZ_PROJETO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ATALHOS_HTML = os.path.join(RAIZ_PROJETO, "static", "atalhos.html")
 
 
 def obter_fds(game, etapa):
@@ -275,12 +270,48 @@ def _frag_treino(game, etapa, molhado, fds):
         st.rerun()
     restante = dur - minuto
     c1, c2 = st.columns([3.2, 1])
-    c1.progress(minuto / dur, text=f"⏱️ Tempo de treino restante: {restante} min")
+    c1.progress(minuto / dur, text=f"⏱️ {sim.sessao_em(sess, minuto)} · treino restante: {restante} min")
     c2.markdown(f"**Clima:** {_clima_txt(molhado)}")
+    eliminados = sim.eliminados_ate(sess, minuto)
+    if eliminados:
+        st.caption(
+            "🚫 **Eliminados:** " + ", ".join(sim.piloto(game, pid)["nome"] for pid in eliminados)
+        )
     st.markdown(_html_tabela_treino(game, fds["grid"], sess, minuto), unsafe_allow_html=True)
     if st.button("⏭️ Concluir treino agora", key="concluir_treino"):
         sess["t0"] = time.time() - 16.0
         st.rerun()
+
+
+def _painel_sessoes_classificacao(game, grid):
+    """Q1/Q2/Q3 lado a lado: quem passou, quem caiu e de qual posição.
+
+    O grid vem de `simular_classificacao`, que marca em cada linha a última
+    sessão disputada — é o carry-over entre as sessões.
+    """
+    if not grid or "sessoes" not in grid[0]:
+        return
+    sessoes = [g for g in grid if g.get("sessoes")]
+    if not any(s["sessoes"][-1]["sessao"] != "Q1" for s in sessoes):
+        return  # sessão única (grid pequeno): nada de Q1/Q2/Q3 para mostrar
+    grupos = {}
+    for g in sessoes:
+        ultima = g["sessoes"][-1]
+        grupos.setdefault(ultima["sessao"], []).append((g["pos"], ultima["eliminado"]))
+    ordem = [n for n in ("Q1", "Q2", "Q3") if n in grupos]
+    if len(ordem) < 2:
+        return
+    cols = st.columns(len(ordem))
+    for col, nome in zip(cols, ordem, strict=True):
+        linhas = grupos[nome]
+        caiu = [p for p, elim in linhas if elim]
+        passou = [p for p, elim in linhas if not elim]
+        with col:
+            st.markdown(f"**{nome}**")
+            if passou:
+                st.caption(f"✅ Passaram: P{min(passou)}–P{max(passou)}")
+            if caiu:
+                st.caption(f"🚫 Eliminados: P{min(caiu)}–P{max(caiu)}")
 
 
 def _rot_pneu(p):
@@ -314,19 +345,6 @@ def _pit_dismiss():
             f"🚪 Janela fechada sem troca — o piloto segue na pista com o pneu esgotado (volta {volta})."
         )
     stt["pit_aberto"] = None
-
-
-def _atalhos_corrida():
-    """Atalhos de teclado da corrida (espaço pausa, 1/2/4 velocidade, P/O box).
-
-    O script vive em `static/atalhos.html` e clica nos botões da própria página.
-    Degrada em silêncio: sem o arquivo ou com o iframe bloqueado, os botões
-    continuam funcionando normalmente."""
-    try:
-        if os.path.isfile(ATALHOS_HTML):
-            st.iframe(ATALHOS_HTML, height=0)
-    except Exception:
-        pass
 
 
 def _chip_pista(plano, lap):
@@ -475,16 +493,12 @@ def _pit_dialog(game, etapa, molhado, fds, meus, lap, voltas):
 
 
 @st.fragment(run_every=0.4)
-def _frag_corrida(game, etapa, molhado, fds, meus):
-    """Corrida ao vivo: volta a volta (replay fiel ao resultado do motor),
-    boxes manuais/automáticos, vida dos pneus e feed de eventos."""
-    stt = fds.get("replay")
-    if not stt or stt.get("concluido"):
-        return
-    rep = stt["rep"]
-    voltas = int(rep["voltas"])
-    agora = time.time()
-    pausado = bool(stt.get("pausado"))
+def _congelar_se_preciso(stt, agora, pausado):
+    """Segura o relógio da prova enquanto a janela do box está aberta ou o chefe pausou.
+
+    Sem isso, o tempo correria enquanto o jogador decide e a corrida passaria
+    direto da volta em que o pit foi pedido.
+    """
     if (_pit_pedido(stt) is not None or pausado) and not stt.get("pulou"):
         # corrida congelada: janela do box aberta ou pausa pedida pelo chefe
         pausa = float(stt.setdefault("pausa_t0", agora))
@@ -492,25 +506,60 @@ def _frag_corrida(game, etapa, molhado, fds, meus):
         stt["pausa_t0"] = agora
     else:
         stt.pop("pausa_t0", None)
-    velocidade = int(stt.get("velocidade") or 1)
-    s_por_volta = max(0.2, min(0.55, 24.0 / max(1, voltas)))
-    lap = voltas if stt.get("pulou") else min(voltas, int((agora - float(stt["t0"])) / s_por_volta * velocidade))
-    lap = max(1, lap)
-    # 🟥 bandeira vermelha: a prova para na volta do acidente e só volta na relargada
+
+
+def _bandeira_vermelha(stt, rep, lap, agora, s_por_volta, velocidade):
+    """Trava a prova na volta do acidente até o jogador pedir a relargada."""
     red_lap = rep.get("red_lap")
     if red_lap and lap >= red_lap and not stt.get("red_ok") and not stt.get("pulou"):
         if lap > red_lap:
             stt["t0"] = agora - (s_por_volta * red_lap) / max(1, velocidade)
         lap = red_lap
-    stt["lap"] = lap
-    feed = stt.setdefault("feed", [])
-    perguntar = stt.setdefault("pit_perguntar", {})
-    recusadas = stt.setdefault("pits_recusados", {})
-    meus_ids = {p["id"] for p in meus}
-    # rivais param sozinhos; os seus pilotos recebem a janela (ou param sozinhos
-    # se o "Perguntar em cada pit stop" do Paddock foi desmarcado)
-    auto = {pid: True if pid not in meus_ids else not perguntar.get(pid, True) for pid in rep["info"]}
-    sim.auto_pits(rep, lap, stt["pits"], auto, recusadas)
+    return lap
+
+
+def _eventos_do_volta(game, stt, rep, lap, voltas, feed, red_lap):
+    """Abandonos, safety car, bandeira vermelha e o fim da prova — tudo que entra no rádio.
+
+    Retorna (fim do SC, fim do VSC) porque a tela usa essas voltas para pintar
+    o chip de "Safety Car na pista".
+    """
+    marcados = stt.setdefault("feed_dnf", [])
+    for pid, d in rep["info"].items():
+        if d["dnf"] and d["volta_dnf"] <= lap and pid not in marcados:
+            marcados.append(pid)
+            feed.append(
+                f"💥 {sim.piloto(game, pid)['nome']} abandonou: {d['motivo'].lower()} na volta {d['volta_dnf']}."
+            )
+    if rep.get("sc_lap") and lap >= rep["sc_lap"] and not stt.get("sc_ok"):
+        stt["sc_ok"] = True
+        feed.append("🟨 Safety Car agrupou o pelotão — estratégias embaralhadas!")
+    if rep.get("vsc_lap") and lap >= rep["vsc_lap"] and not stt.get("vsc_ok"):
+        stt["vsc_ok"] = True
+        feed.append("🟨 Virtual Safety Car: todo mundo segurou o ritmo e as diferenças derreteram.")
+    sc_fim = (rep.get("sc_lap") or 0) + int(rep.get("sc_dur") or 0)
+    if rep.get("sc_lap") and lap > sc_fim and not stt.get("sc_fim_ok"):
+        stt["sc_fim_ok"] = True
+        feed.append("🟩 Safety Car na garagem — corrida relançada!")
+    vsc_fim = (rep.get("vsc_lap") or 0) + int(rep.get("vsc_dur") or 0)
+    if rep.get("vsc_lap") and lap > vsc_fim and not stt.get("vsc_fim_ok"):
+        stt["vsc_fim_ok"] = True
+        feed.append("🟩 Virtual Safety Car encerrado — vale acelerar.")
+    if red_lap and lap >= red_lap and not stt.get("red_msg_ok"):
+        stt["red_msg_ok"] = True
+        feed.append("🟥 Bandeira vermelha! Prova interrompida — aguardando a relargada.")
+    if lap >= voltas:
+        stt["concluido"] = True
+        st.rerun()
+    return sc_fim, vsc_fim
+
+
+def _decidir_boxes_do_volta(game, etapa, stt, rep, lap, voltas, pausado, meus_ids, auto, feed, fds, perguntar, recusadas):
+    """Quem para nesta volta: janela do jogador, pneu no fim da vida e rival automático.
+
+    Abre a janela do box (congelando a prova) quando o piloto do jogador tem pit
+    planejado ou pneu esgotado e ainda não decidiu; os rivais param sozinhos.
+    """
     if _pit_pedido(stt) is None and lap < voltas and not pausado:
         pend = sim.pits_pendentes(
             rep, lap, stt["pits"], recusadas, {pid: perguntar.get(pid, True) for pid in meus_ids}, apenas=meus_ids
@@ -571,50 +620,14 @@ def _frag_corrida(game, etapa, molhado, fds, meus):
                 st.session_state.pop(f"dlg_pneu_{pid_esgotado}_{fds['chave']}", None)
                 st.session_state.pop(f"dlg_ritmo_{pid_esgotado}_{fds['chave']}", None)
                 break
-    marcados = stt.setdefault("feed_dnf", [])
-    for pid, d in rep["info"].items():
-        if d["dnf"] and d["volta_dnf"] <= lap and pid not in marcados:
-            marcados.append(pid)
-            feed.append(
-                f"💥 {sim.piloto(game, pid)['nome']} abandonou: {d['motivo'].lower()} na volta {d['volta_dnf']}."
-            )
-    if rep.get("sc_lap") and lap >= rep["sc_lap"] and not stt.get("sc_ok"):
-        stt["sc_ok"] = True
-        feed.append("🟨 Safety Car agrupou o pelotão — estratégias embaralhadas!")
-    if rep.get("vsc_lap") and lap >= rep["vsc_lap"] and not stt.get("vsc_ok"):
-        stt["vsc_ok"] = True
-        feed.append("🟨 Virtual Safety Car: todo mundo segurou o ritmo e as diferenças derreteram.")
-    sc_fim = (rep.get("sc_lap") or 0) + int(rep.get("sc_dur") or 0)
-    if rep.get("sc_lap") and lap > sc_fim and not stt.get("sc_fim_ok"):
-        stt["sc_fim_ok"] = True
-        feed.append("🟩 Safety Car na garagem — corrida relançada!")
-    vsc_fim = (rep.get("vsc_lap") or 0) + int(rep.get("vsc_dur") or 0)
-    if rep.get("vsc_lap") and lap > vsc_fim and not stt.get("vsc_fim_ok"):
-        stt["vsc_fim_ok"] = True
-        feed.append("🟩 Virtual Safety Car encerrado — vale acelerar.")
-    if red_lap and lap >= red_lap and not stt.get("red_msg_ok"):
-        stt["red_msg_ok"] = True
-        feed.append("🟥 Bandeira vermelha! Prova interrompida — aguardando a relargada.")
-    if lap >= voltas:
-        stt["concluido"] = True
-        st.rerun()
-    mostrar = bool(st.session_state.get("ver_pits", False))
-    ritmos = stt.setdefault(
-        "ritmos", {l["piloto_id"]: l["estrategia"].get("ritmo", "Normal") for l in (fds.get("resultado") or [])}
-    )
-    pneus_man = stt.setdefault("pneus_manual", {})
-    linhas = sim.linhas_replay(rep, lap, stt["pits"], pneus_man, ritmos, stt.get("overcut_ativo"))
-    plano_clima = stt.get("clima") or fds.get("clima")
-    cond = sim.condicao_pista(plano_clima, lap)
-    cond_ant = stt.get("clima_visto")
-    if cond_ant is not None and cond != cond_ant:
-        feed.append(
-            "🌧️ **A pista está molhando!** Pneu de chuva agora, chefe."
-            if cond == "molhado"
-            else "☀️ **A pista está secando!** Hora de voltar para o slick."
-        )
-    stt["clima_visto"] = cond
 
+
+def _undercut_overcut(game, stt, rep, lap, meus_ids, linhas, feed, pneus_man, ritmos):
+    """Avisa quando um rival para logo atrás (undercut) ou logo à frente (overcut).
+
+    As posições usadas são as de ANTES dos boxes desta volta: é ali que a ameaça
+    nasce. Cada aviso fica ativo por poucas voltas e some sozinho.
+    """
     # ---- undercut: rival que estava logo atrás parou agora
     # (as posições são as de ANTES dos boxes desta volta — é ali que a ameaça nasce)
     ativo = stt.setdefault("undercut_ativo", {})
@@ -662,7 +675,234 @@ def _frag_corrida(game, etapa, molhado, fds, meus):
             f"🔧 **{sim.piloto(game, rival)['nome']}** (P{pr}) parou na volta {lap} — "
             f"overcut: **{sim.piloto(game, pid)['nome']}** (P{pm}) pode ficar na pista e atacar!"
         )
+    return ativo, overcut, janela_overcut
 
+
+
+def _alerta_clima(cond, pneu):
+    """Aviso quando o pneu não combina com a pista (slick na chuva / chuva no seco)."""
+    if cond == "molhado" and pneu in sim.PNEUS_SECO:
+        return '<div class="alerta">⚠️ Slick na chuva — chame o box!</div>'
+    if cond == "seco" and pneu in sim.PNEUS_MOLHADO:
+        return '<div class="alerta">⚠️ Pneu de chuva no seco — troque já!</div>'
+    return ""
+
+
+def _html_undercut_overcut(game, pid, lap, overcut, janela_overcut, ativo):
+    """Cartões de undercut/overcut do piloto, se ainda estiverem na janela útil."""
+    oc = overcut.get(pid)
+    oc_html = ""
+    if oc and lap - int(oc["volta"]) <= janela_overcut:
+        rival_oc = sim.piloto(game, oc["rival"])["nome"]
+        oc_html = (
+            f'<div class="overcut-card">🔧 <b>{rival_oc}</b> parou — fique na pista e '
+            f"ataque para devolver a posição.</div>"
+        )
+    uc = ativo.get(pid)
+    uc_html = ""
+    if uc and lap - int(uc["volta"]) <= 2:
+        nome_rival = sim.piloto(game, uc["rival"])["nome"]
+        uc_html = (
+            f'<div class="undercut-card">⚔️ <b>{nome_rival}</b> parou na volta '
+            f"{uc['volta']} — responda ou perde a posição.</div>"
+        )
+    return oc_html, uc_html
+
+
+def _cards_pilotos(game, etapa, stt, rep, fds, lap, voltas, meus, linhas, ritmos, cond,
+                   ativo, overcut, janela_overcut, perguntar, recusadas, feed):
+    """Cartão de cada piloto do jogador: posição, pneu, ritmo, alerta de clima,
+    aviso de undercut/overcut e os botões de box.
+    """
+    for p in meus:
+        ln = next((x for x in linhas if x["pid"] == p["id"]), None)
+        exec_pits = [x for x in stt["pits"].get(p["id"], []) if x <= lap]
+        plano = int(rep["info"][p["id"]]["paradas"])
+        ultimo = max(exec_pits, default=0)
+        pneu = ln["pneu"] if ln else "—"
+        ritmo = ritmos.get(p["id"], "Normal")
+        vida = sim.vida_pneu(etapa, pneu, lap - ultimo, ritmo)
+        papel = ROTULOS_PAPEL.get(p["papel"], p["papel"])
+        alerta = _alerta_clima(cond, pneu)
+        pergunta_ok = perguntar.get(p["id"], True)
+        rec_p = recusadas.get(p["id"]) or []
+        proxima = next(
+            (x for x in rep["info"][p["id"]]["pits_plano"] if x not in exec_pits and x not in rec_p), None
+        )
+        pedido_pit = _pit_pedido(stt)
+        if pedido_pit is not None and pedido_pit.get("pid") == p["id"]:
+            prox_txt = "📻 <b>No box — responda a janela!</b>"
+        elif proxima:
+            prox_txt = f"Próxima parada: volta {proxima}"
+        else:
+            prox_txt = "Sem paradas previstas no plano"
+        oc_html, uc_html = _html_undercut_overcut(
+            game, p["id"], lap, overcut, janela_overcut, ativo
+        )
+        st.markdown(
+            f'<div class="box-piloto"><div class="papel">{papel}</div>'
+            f'<div class="nome">{bnd.img_bandeira(p["bandeira"], 18)} {p["nome"]}</div>'
+            f'<div class="mini">Paradas: {len(exec_pits)}/{plano} · Pneus: <b>{pneu}</b> · '
+            f"Pit: {'pergunta' if pergunta_ok else 'automático'}</div>"
+            f"{_barra_html(vida)}"
+            f'<div class="mini">Vida do pneu: {vida * 100:.0f}%</div>'
+            f'<div class="mini">{prox_txt}</div>{alerta}{uc_html}{oc_html}</div>',
+            unsafe_allow_html=True,
+        )
+        if oc_html and st.button(
+            "🔥 Ficar e atacar",
+            key=f"oc_{p['id']}_{fds['chave']}",
+            width="stretch",
+            help="Overcut: mantém o piloto na pista com ritmo Atacar para ganhar a posição na saída do rival.",
+        ):
+            rk_oc = f"ritmo_vivo_{p['id']}_{fds['chave']}"
+            st.session_state[rk_oc] = "Atacar"
+            ritmos[p["id"]] = "Atacar"
+            feed.append(f"🔥 **{p['nome']}** fica na pista e ataca (overcut) na volta {lap}.")
+            st.rerun()
+        if uc_html and st.button(
+            "⚡ Responder agora",
+            key=f"uc_{p['id']}_{fds['chave']}",
+            type="primary",
+            width="stretch",
+            help="Undercut do rival: abrir o box imediatamente para devolver a posição.",
+        ):
+            stt["pit_aberto"] = {"pid": p["id"], "volta": lap, "planejada": False}
+            stt["pausa_t0"] = time.time()
+            st.session_state.pop(f"dlg_pneu_{p['id']}_{fds['chave']}", None)
+            st.session_state.pop(f"dlg_ritmo_{p['id']}_{fds['chave']}", None)
+            st.rerun()
+        # ---- estratégia ao vivo: ritmo e chamada de box ----
+        rk = f"ritmo_vivo_{p['id']}_{fds['chave']}"
+        if rk not in st.session_state or st.session_state[rk] != ritmo:
+            st.session_state[rk] = ritmo
+        novo_ritmo = st.radio(
+            "Ritmo",
+            sim.RITMOS,
+            key=rk,
+            help="Ajuste durante a corrida: Atacar acelera as voltas e "
+            "consome mais pneu; Conservar faz o contrário.",
+        )
+        if novo_ritmo != ritmo:
+            ritmos[p["id"]] = novo_ritmo
+            feed.append(f"🎯 **{p['nome']}** mudou para ritmo **{novo_ritmo}** na volta {lap}.")
+        restam = plano + 1 - len(exec_pits)  # dá pra forçar UMA parada extra
+        if st.button(
+            "Pit stop!",
+            key=f"pit_{p['id']}_{fds['chave']}",
+            disabled=(restam <= 0 or lap >= voltas),
+            help="Abrir o Pit Stop: escolha os novos pneus e confirme a parada.",
+        ):
+            stt["pit_aberto"] = {"pid": p["id"], "volta": lap, "planejada": False}
+            stt["pausa_t0"] = time.time()  # prova congelada com a janela aberta
+            st.session_state.pop(f"dlg_pneu_{p['id']}_{fds['chave']}", None)
+            st.session_state.pop(f"dlg_ritmo_{p['id']}_{fds['chave']}", None)
+
+
+def _controles_corrida(pausado, stt, velocidade):
+    """Botões de pausa e de velocidade (1×/2×/4×) da transmissão."""
+    cc = st.columns([1.15, 1, 1, 1])
+    if cc[0].button(
+        "▶ Retomar" if pausado else "⏸ Pausar",
+        key="pausar_corrida",
+        help="Congela a prova para pensar com calma (atalho: espaço).",
+    ):
+        stt["pausado"] = not pausado
+        st.rerun()
+    for col, opcao in zip(cc[1:], (1, 2, 4), strict=True):
+        if col.button(
+            f"{opcao}×",
+            key=f"vel_{opcao}",
+            type="primary" if velocidade == opcao else "secondary",
+            help=f"Correr em {opcao}× (atalho: {opcao}).",
+        ):
+            stt["velocidade"] = opcao
+            st.rerun()
+
+
+def _radio_e_concluir(feed, lap, meus, recusadas, rep, stt, velocidade, voltas):
+    """Rádio da prova, próximas paradas previstas e o botão de pular o resto."""
+    if feed:
+        st.markdown('<div class="feed-race">' + "<br>".join(feed[-4:]) + "</div>", unsafe_allow_html=True)
+    proximas = []
+    for p in meus:
+        exec_p = [x for x in stt["pits"].get(p["id"], []) if x <= lap]
+        rec_p = recusadas.get(p["id"]) or []
+        nxt = next(
+            (x for x in rep["info"][p["id"]]["pits_plano"] if x not in exec_p and x not in rec_p),
+            None,
+        )
+        if nxt and nxt > lap:
+            proximas.append(nxt)
+    alvo_pit = min(proximas) if proximas else None
+    if (
+        st.button(
+            f"⏩ Próxima parada (volta {alvo_pit})" if alvo_pit else "⏩ Sem paradas previstas",
+            key="proxima_parada",
+            disabled=alvo_pit is None,
+            help="Avança a transmissão até a próxima parada planejada dos seus pilotos.",
+        )
+        and alvo_pit is not None
+    ):
+        spv = max(0.2, min(0.55, 24.0 / max(1, voltas)))
+        stt["pausado"] = False
+        stt["t0"] = time.time() - spv * alvo_pit / max(1, velocidade)
+        st.rerun()
+    if st.button("⏭️ Concluir corrida agora", key="concluir_corrida"):
+        stt["pit_aberto"] = None
+        stt["pulou"] = True
+        st.rerun()
+
+
+def _frag_corrida(game, etapa, molhado, fds, meus):
+    """Corrida ao vivo: volta a volta (replay fiel ao resultado do motor),
+    boxes manuais/automáticos, vida dos pneus e feed de eventos."""
+    stt = fds.get("replay")
+    if not stt or stt.get("concluido"):
+        return
+    rep = stt["rep"]
+    voltas = int(rep["voltas"])
+    agora = time.time()
+    pausado = bool(stt.get("pausado"))
+    _congelar_se_preciso(stt, agora, pausado)
+    velocidade = int(stt.get("velocidade") or 1)
+    s_por_volta = max(0.2, min(0.55, 24.0 / max(1, voltas)))
+    lap = voltas if stt.get("pulou") else min(voltas, int((agora - float(stt["t0"])) / s_por_volta * velocidade))
+    lap = max(1, lap)
+    # 🟥 bandeira vermelha: a prova para na volta do acidente e só volta na relargada
+    red_lap = rep.get("red_lap")
+    lap = _bandeira_vermelha(stt, rep, lap, agora, s_por_volta, velocidade)
+    stt["lap"] = lap
+    feed = stt.setdefault("feed", [])
+    perguntar = stt.setdefault("pit_perguntar", {})
+    recusadas = stt.setdefault("pits_recusados", {})
+    meus_ids = {p["id"] for p in meus}
+    # rivais param sozinhos; os seus pilotos recebem a janela (ou param sozinhos
+    # se o "Perguntar em cada pit stop" do Paddock foi desmarcado)
+    auto = {pid: True if pid not in meus_ids else not perguntar.get(pid, True) for pid in rep["info"]}
+    sim.auto_pits(rep, lap, stt["pits"], auto, recusadas)
+    _decidir_boxes_do_volta(game, etapa, stt, rep, lap, voltas, pausado, meus_ids, auto, feed, fds, perguntar, recusadas)
+    sc_fim, vsc_fim = _eventos_do_volta(game, stt, rep, lap, voltas, feed, red_lap)
+    mostrar = bool(st.session_state.get("ver_pits", False))
+    ritmos = stt.setdefault(
+        "ritmos", {l["piloto_id"]: l["estrategia"].get("ritmo", "Normal") for l in (fds.get("resultado") or [])}
+    )
+    pneus_man = stt.setdefault("pneus_manual", {})
+    linhas = sim.linhas_replay(rep, lap, stt["pits"], pneus_man, ritmos, stt.get("overcut_ativo"))
+    plano_clima = stt.get("clima") or fds.get("clima")
+    cond = sim.condicao_pista(plano_clima, lap)
+    cond_ant = stt.get("clima_visto")
+    if cond_ant is not None and cond != cond_ant:
+        feed.append(
+            "🌧️ **A pista está molhando!** Pneu de chuva agora, chefe."
+            if cond == "molhado"
+            else "☀️ **A pista está secando!** Hora de voltar para o slick."
+        )
+    stt["clima_visto"] = cond
+
+    ativo, overcut, janela_overcut = _undercut_overcut(
+        game, stt, rep, lap, meus_ids, linhas, feed, pneus_man, ritmos
+    )
     grids_rep = {pid: d["grid"] for pid, d in rep["info"].items()}
     c1, c2 = st.columns([2.3, 1], gap="medium")
     with c1:
@@ -691,154 +931,11 @@ def _frag_corrida(game, etapa, molhado, fds, meus):
             st.markdown('<div class="pausa-chip">🟨 Virtual Safety Car</div>', unsafe_allow_html=True)
         if pausado:
             st.markdown('<div class="pausa-chip">⏸ Corrida pausada</div>', unsafe_allow_html=True)
-        cc = st.columns([1.15, 1, 1, 1])
-        if cc[0].button(
-            "▶ Retomar" if pausado else "⏸ Pausar",
-            key="pausar_corrida",
-            help="Congela a prova para pensar com calma (atalho: espaço).",
-        ):
-            stt["pausado"] = not pausado
-            st.rerun()
-        for col, opcao in zip(cc[1:], (1, 2, 4), strict=True):
-            if col.button(
-                f"{opcao}×",
-                key=f"vel_{opcao}",
-                type="primary" if velocidade == opcao else "secondary",
-                help=f"Correr em {opcao}× (atalho: {opcao}).",
-            ):
-                stt["velocidade"] = opcao
-                st.rerun()
+        _controles_corrida(pausado, stt, velocidade)
         st.caption("⌨️ espaço pausa · 1/2/4 velocidade · P/O box do 1º/2º piloto")
-        for p in meus:
-            ln = next((x for x in linhas if x["pid"] == p["id"]), None)
-            exec_pits = [x for x in stt["pits"].get(p["id"], []) if x <= lap]
-            plano = int(rep["info"][p["id"]]["paradas"])
-            ultimo = max(exec_pits, default=0)
-            pneu = ln["pneu"] if ln else "—"
-            ritmo = ritmos.get(p["id"], "Normal")
-            vida = sim.vida_pneu(etapa, pneu, lap - ultimo, ritmo)
-            papel = ROTULOS_PAPEL.get(p["papel"], p["papel"])
-            alerta = ""
-            if cond == "molhado" and pneu in sim.PNEUS_SECO:
-                alerta = '<div class="alerta">⚠️ Slick na chuva — chame o box!</div>'
-            elif cond == "seco" and pneu in sim.PNEUS_MOLHADO:
-                alerta = '<div class="alerta">⚠️ Pneu de chuva no seco — troque já!</div>'
-            pergunta_ok = perguntar.get(p["id"], True)
-            rec_p = recusadas.get(p["id"]) or []
-            proxima = next(
-                (x for x in rep["info"][p["id"]]["pits_plano"] if x not in exec_pits and x not in rec_p), None
-            )
-            pedido_pit = _pit_pedido(stt)
-            if pedido_pit is not None and pedido_pit.get("pid") == p["id"]:
-                prox_txt = "📻 <b>No box — responda a janela!</b>"
-            elif proxima:
-                prox_txt = f"Próxima parada: volta {proxima}"
-            else:
-                prox_txt = "Sem paradas previstas no plano"
-            oc = overcut.get(p["id"])
-            oc_html = ""
-            if oc and lap - int(oc["volta"]) <= janela_overcut:
-                rival_oc = sim.piloto(game, oc["rival"])["nome"]
-                oc_html = (
-                    f'<div class="overcut-card">🔧 <b>{rival_oc}</b> parou — fique na pista e '
-                    f"ataque para devolver a posição.</div>"
-                )
-            uc = ativo.get(p["id"])
-            uc_html = ""
-            if uc and lap - int(uc["volta"]) <= 2:
-                nome_rival = sim.piloto(game, uc["rival"])["nome"]
-                uc_html = (
-                    f'<div class="undercut-card">⚔️ <b>{nome_rival}</b> parou na volta '
-                    f"{uc['volta']} — responda ou perde a posição.</div>"
-                )
-            st.markdown(
-                f'<div class="box-piloto"><div class="papel">{papel}</div>'
-                f'<div class="nome">{bnd.img_bandeira(p["bandeira"], 18)} {p["nome"]}</div>'
-                f'<div class="mini">Paradas: {len(exec_pits)}/{plano} · Pneus: <b>{pneu}</b> · '
-                f"Pit: {'pergunta' if pergunta_ok else 'automático'}</div>"
-                f"{_barra_html(vida)}"
-                f'<div class="mini">Vida do pneu: {vida * 100:.0f}%</div>'
-                f'<div class="mini">{prox_txt}</div>{alerta}{uc_html}{oc_html}</div>',
-                unsafe_allow_html=True,
-            )
-            if oc_html and st.button(
-                "🔥 Ficar e atacar",
-                key=f"oc_{p['id']}_{fds['chave']}",
-                width="stretch",
-                help="Overcut: mantém o piloto na pista com ritmo Atacar para ganhar a posição na saída do rival.",
-            ):
-                rk_oc = f"ritmo_vivo_{p['id']}_{fds['chave']}"
-                st.session_state[rk_oc] = "Atacar"
-                ritmos[p["id"]] = "Atacar"
-                feed.append(f"🔥 **{p['nome']}** fica na pista e ataca (overcut) na volta {lap}.")
-                st.rerun()
-            if uc_html and st.button(
-                "⚡ Responder agora",
-                key=f"uc_{p['id']}_{fds['chave']}",
-                type="primary",
-                width="stretch",
-                help="Undercut do rival: abrir o box imediatamente para devolver a posição.",
-            ):
-                stt["pit_aberto"] = {"pid": p["id"], "volta": lap, "planejada": False}
-                stt["pausa_t0"] = time.time()
-                st.session_state.pop(f"dlg_pneu_{p['id']}_{fds['chave']}", None)
-                st.session_state.pop(f"dlg_ritmo_{p['id']}_{fds['chave']}", None)
-                st.rerun()
-            # ---- estratégia ao vivo: ritmo e chamada de box ----
-            rk = f"ritmo_vivo_{p['id']}_{fds['chave']}"
-            if rk not in st.session_state or st.session_state[rk] != ritmo:
-                st.session_state[rk] = ritmo
-            novo_ritmo = st.radio(
-                "Ritmo",
-                sim.RITMOS,
-                key=rk,
-                help="Ajuste durante a corrida: Atacar acelera as voltas e "
-                "consome mais pneu; Conservar faz o contrário.",
-            )
-            if novo_ritmo != ritmo:
-                ritmos[p["id"]] = novo_ritmo
-                feed.append(f"🎯 **{p['nome']}** mudou para ritmo **{novo_ritmo}** na volta {lap}.")
-            restam = plano + 1 - len(exec_pits)  # dá pra forçar UMA parada extra
-            if st.button(
-                "Pit stop!",
-                key=f"pit_{p['id']}_{fds['chave']}",
-                disabled=(restam <= 0 or lap >= voltas),
-                help="Abrir o Pit Stop: escolha os novos pneus e confirme a parada.",
-            ):
-                stt["pit_aberto"] = {"pid": p["id"], "volta": lap, "planejada": False}
-                stt["pausa_t0"] = time.time()  # prova congelada com a janela aberta
-                st.session_state.pop(f"dlg_pneu_{p['id']}_{fds['chave']}", None)
-                st.session_state.pop(f"dlg_ritmo_{p['id']}_{fds['chave']}", None)
-        if feed:
-            st.markdown('<div class="feed-race">' + "<br>".join(feed[-4:]) + "</div>", unsafe_allow_html=True)
-        proximas = []
-        for p in meus:
-            exec_p = [x for x in stt["pits"].get(p["id"], []) if x <= lap]
-            rec_p = recusadas.get(p["id"]) or []
-            nxt = next(
-                (x for x in rep["info"][p["id"]]["pits_plano"] if x not in exec_p and x not in rec_p),
-                None,
-            )
-            if nxt and nxt > lap:
-                proximas.append(nxt)
-        alvo_pit = min(proximas) if proximas else None
-        if (
-            st.button(
-                f"⏩ Próxima parada (volta {alvo_pit})" if alvo_pit else "⏩ Sem paradas previstas",
-                key="proxima_parada",
-                disabled=alvo_pit is None,
-                help="Avança a transmissão até a próxima parada planejada dos seus pilotos.",
-            )
-            and alvo_pit is not None
-        ):
-            spv = max(0.2, min(0.55, 24.0 / max(1, voltas)))
-            stt["pausado"] = False
-            stt["t0"] = time.time() - spv * alvo_pit / max(1, velocidade)
-            st.rerun()
-        if st.button("⏭️ Concluir corrida agora", key="concluir_corrida"):
-            stt["pit_aberto"] = None
-            stt["pulou"] = True
-            st.rerun()
+        _cards_pilotos(game, etapa, stt, rep, fds, lap, voltas, meus, linhas, ritmos, cond,
+                       ativo, overcut, janela_overcut, perguntar, recusadas, feed)
+        _radio_e_concluir(feed, lap, meus, recusadas, rep, stt, velocidade, voltas)
     if _pit_pedido(stt):
         _pit_dialog(game, etapa, molhado, fds, meus, lap, voltas)
 
@@ -955,6 +1052,7 @@ def _passo_treino(game, etapa, molhado, fds, bloqueado, pode_avancar):
     st.caption(
         f"🏆 **Pole position:** {pole['nome']} ({fmt_tempo(fds['grid'][0]['tempo'])}) · {len(fds['grid'])} no grid"
     )
+    _painel_sessoes_classificacao(game, fds["grid"])
     if pode_avancar and st.button("➡️ Ir para o Paddock", type="primary", width="stretch", key="ir_corrida"):
             fds["treino_ok"] = True
             fds["passo_ui"] = 1
@@ -1103,7 +1201,6 @@ def _passo_corrida(game, etapa, molhado, fds, meus):
         help="Mostra composto e número de paradas na torre de tempos.",
     )
     c2.caption("📻 Em cada parada a prova pausa e abre o **Pit Stop** — ou chame o box com **Pit stop!**.")
-    _atalhos_corrida()
     _frag_corrida(game, etapa, molhado, fds, meus)
 
 

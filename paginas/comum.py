@@ -9,6 +9,7 @@ import streamlit as st
 
 import armazenamento
 import bandeiras as bnd
+import seguranca
 import simulacao as sim
 
 MENUS = [
@@ -64,6 +65,8 @@ def _cookie(chave: str, criar: bool = False) -> str:
             cookies[chave] = valor
         return valor
     except Exception:
+        # `st.context.cookies` não existe em toda versão do Streamlit (e o AppTest
+        # entrega um MagicMock): sem cookie, o jogo segue sem identidade persistida.
         return ""
 
 
@@ -88,6 +91,35 @@ def identidade() -> str:
             bruto, padrao=armazenamento.USUARIO_PADRAO
         )
     return st.session_state.usuario
+
+
+def nome_gerente() -> str:
+    """Nome digitado na tela inicial, sem marcações.
+
+    Viaja dentro do save (que pode ser compartilhado) e é renderizado no
+    cabeçalho do Escritório dentro de HTML — por isso sai limpo daqui também,
+    além da sanitização na carga e do escape na renderização.
+    """
+    return seguranca.texto_seguro(str(st.session_state.get("gerente", "") or "").strip(), 60)
+
+
+RAIZ_PROJETO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ATALHOS_HTML = os.path.join(RAIZ_PROJETO, "static", "atalhos.html")
+
+
+def atalhos_globais():
+    """Injeta o script de atalhos de teclado em QUALQUER tela do jogo.
+
+    O script vive em `static/atalhos.html` e clica nos elementos reais da página:
+    Alt+1..0 navega pelo menu, Alt+S vai a Salvar/Carregar, Alt+H abre o manual e,
+    na transmissão, espaço/1/2/4/P/O continuam valendo. Degrada em silêncio: sem
+    o arquivo ou com o iframe bloqueado, nada deixa de funcionar.
+    """
+    try:
+        if os.path.isfile(ATALHOS_HTML):
+            st.iframe(ATALHOS_HTML, height=0)
+    except Exception:
+        pass
 
 
 def _continuar_da_corrida():
